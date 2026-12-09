@@ -41,3 +41,16 @@ class ActivityLog(models.Model):
     action = models.CharField(max_length=50)
     details = models.JSONField(default=dict)
     created_at = models.DateTimeField(auto_now_add=True)
+
+
+class Message(models.Model):
+    group = models.ForeignKey(Group, on_delete=models.CASCADE)
+    author = models.ForeignKey(Membership, null=True, on_delete=models.PROTECT)
+    text = models.CharField(max_length=500)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        indexes = [models.Index(fields=["group", "id"], name="chat_message_group_id_idx")]
+        constraints = [
+            models.CheckConstraint(condition=models.Q(text__regex=r"[^[:space:]]"), name="chat_message_has_text"),
+        ]

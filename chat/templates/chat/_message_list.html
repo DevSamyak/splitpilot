@@ -1,0 +1,7 @@
+{% for message in chat_messages %}
+  {% include "chat/_message.html" %}
+{% endfor %}
+{% with last=chat_messages|last %}
+<div id="message-poll" hx-get="{% url 'chat:messages' group.pk %}?after={{ last.pk|default:0 }}"
+     hx-trigger="every 3s, message-sent from:body" hx-swap="outerHTML"></div>
+{% endwith %}

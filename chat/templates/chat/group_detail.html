@@ -1,24 +1,69 @@
 {% extends "base.html" %}
 {% block title %}{{ group.name }} · SplitPilot{% endblock %}
+{% block page_layout %}flex h-dvh flex-col{% endblock %}
+{% block main_layout %}mx-auto flex min-h-0 w-full max-w-3xl flex-1 flex-col border-x border-stone-200 bg-white{% endblock %}
 {% block content %}
-<a class="link text-sm" href="{% url 'chat:group_list' %}">Your groups</a>
-<h1 class="mt-4 break-words text-3xl font-semibold">{{ group.name }}</h1>
-<p class="mt-1">{{ group.get_payment_mode_display }} payments</p>
-<section class="mt-6 max-w-lg rounded-xl border border-stone-200 bg-white p-5">
-  <h2 class="text-xl font-semibold">Members</h2>
-  <ul class="my-4 divide-y divide-stone-200">
-    {% for person in members %}
-      <li class="break-words py-2">{{ person.display_name }}{% if person.pk == member.pk %} (you){% endif %}</li>
-    {% endfor %}
-  </ul>
-  <label class="block font-medium" for="invite-link">Invite link</label>
-  <div class="mt-1 flex flex-wrap items-center gap-2">
-    <input class="input min-w-0 flex-1" id="invite-link" value="{{ invite_url }}" readonly>
-    <button class="btn" id="copy-link" type="button">Copy link</button>
+<header class="flex shrink-0 items-center justify-between gap-3 border-b border-stone-200 px-4 py-3">
+  <div class="min-w-0">
+    <a class="link text-sm text-teal-800" href="{% url 'chat:group_list' %}">Your groups</a>
+    <h1 class="truncate text-xl font-semibold" title="{{ group.name }}">{{ group.name }}</h1>
+    <p class="text-xs text-stone-600">{{ group.get_payment_mode_display }} payments</p>
   </div>
-  <p class="mt-1 text-sm" id="copy-status" aria-live="polite"></p>
+  <button class="btn btn-sm shrink-0" type="button" id="open-members" aria-haspopup="dialog"
+          aria-controls="members-dialog">Members &amp; invite</button>
+</header>
+<section id="chat-history" aria-label="Chat history" tabindex="0"
+         class="min-h-0 flex-1 overflow-y-auto overscroll-contain bg-stone-50 px-4 py-3">
+  <p id="empty-chat" class="py-6 text-center text-stone-600">No messages yet. Say hello.</p>
+  {% include "chat/_message_list.html" %}
 </section>
+{% include "chat/_composer.html" %}
+<dialog id="members-dialog" class="modal" aria-labelledby="members-heading">
+  <section class="modal-box max-w-md">
+    <div class="flex items-center justify-between gap-3">
+      <h2 id="members-heading" class="text-xl font-semibold">Members &amp; invite</h2>
+      <form method="dialog"><button class="btn btn-sm" autofocus>Close</button></form>
+    </div>
+    <ul class="my-4 divide-y divide-stone-200">
+      {% for person in members %}
+        <li class="flex items-center gap-3 py-2">
+          <span aria-hidden="true" class="grid size-8 shrink-0 place-items-center rounded-full bg-stone-100 font-semibold">{{ person.display_name|slice:":1"|upper }}</span>
+          <span class="break-all">{{ person.display_name }}{% if person.pk == member.pk %} (you){% endif %}</span>
+        </li>
+      {% endfor %}
+    </ul>
+    <label class="font-medium" for="invite-link">Invite link</label>
+    <p id="invite-help" class="my-2 text-sm text-stone-600">Send this link to a friend. They can open it in their browser, sign in, and choose Join group.</p>
+    <div class="flex items-center gap-2">
+      <input class="input min-w-0 flex-1" id="invite-link" aria-describedby="invite-help" value="{{ invite_url }}" readonly>
+      <button class="btn" id="copy-link" type="button">Copy link</button>
+    </div>
+    <p class="mt-1 text-sm" id="copy-status" aria-live="polite"></p>
+  </section>
+</dialog>
 <script>
+  document.getElementById("open-members").addEventListener("click", () => {
+    document.getElementById("members-dialog").showModal();
+  });
+
+  const historyPanel = document.getElementById("chat-history");
+  historyPanel.scrollTop = historyPanel.scrollHeight;
+  let followMessages = true;
+  historyPanel.addEventListener("htmx:beforeSwap", () => {
+    followMessages = historyPanel.scrollHeight - historyPanel.scrollTop - historyPanel.clientHeight < 48;
+  });
+  historyPanel.addEventListener("htmx:afterSwap", () => {
+    if (followMessages) historyPanel.scrollTop = historyPanel.scrollHeight;
+  });
+
+  const composer = document.getElementById("composer");
+  const draft = composer.elements.text;
+  let submittedText;
+  composer.addEventListener("htmx:beforeRequest", () => { submittedText = draft.value; });
+  composer.addEventListener("htmx:afterRequest", event => {
+    if (event.detail.successful && draft.value === submittedText) composer.reset();
+  });
+
   document.getElementById("copy-link").addEventListener("click", async () => {
     const input = document.getElementById("invite-link");
     const status = document.getElementById("copy-status");

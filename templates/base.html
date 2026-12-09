@@ -9,7 +9,7 @@
   <script defer src="https://cdn.jsdelivr.net/npm/htmx.org@2.0.11/dist/htmx.min.js"
           integrity="sha384-2OatzQy1H+Zd/IIrjr1TcuDGqLXeHhbooAyJY1KdQMKnr4LZ22k31GBLdYKHmVjg" crossorigin="anonymous"></script>
 </head>
-<body hx-headers='{"X-CSRFToken": "{{ csrf_token }}"}' class="min-h-screen bg-stone-50 text-stone-900 antialiased">
+<body hx-headers='{"X-CSRFToken": "{{ csrf_token }}"}' class="{% block page_layout %}min-h-screen{% endblock %} bg-stone-50 text-stone-900 antialiased">
   <header class="border-b border-stone-200">
     <div class="mx-auto flex max-w-5xl flex-wrap items-center gap-3 px-6 py-5">
       <span aria-hidden="true" class="grid size-9 place-items-center rounded-lg bg-teal-800 font-bold text-white">S</span>
@@ -25,7 +25,7 @@
       </nav>
     </div>
   </header>
-  <main class="mx-auto max-w-5xl px-6 py-12 md:py-24">
+  <main class="{% block main_layout %}mx-auto max-w-5xl px-6 py-12 md:py-24{% endblock %}">
     {% block content %}{% endblock %}
   </main>
   <div class="toast" aria-live="polite"><p id="request-error" hidden class="alert alert-error"></p></div>

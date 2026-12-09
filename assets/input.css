@@ -19,3 +19,7 @@
 .auth-form .errorlist, .group-form .errorlist {
   @apply my-1 text-sm font-medium text-red-800;
 }
+
+#chat-history:has([data-message-id]) #empty-chat {
+  display: none;
+}

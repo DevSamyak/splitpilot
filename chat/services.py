@@ -3,7 +3,7 @@ from django.db.models import Value
 from django.db.models.functions import Lower
 
 from accounts.models import User
-from .models import ActivityLog, Group, Membership
+from .models import ActivityLog, Group, Membership, Message
 
 MAX_GROUP_MEMBERS = 12
 
@@ -45,3 +45,20 @@ def join_group(*, user: User, token: str, display_name: str) -> Membership:
     member.save()
     ActivityLog.objects.create(group=group, actor=member, action="member_joined")
     return member
+
+
+class InvalidMessage(ValueError):
+    pass
+
+
+@transaction.atomic
+def post_message(*, group: Group, author: Membership, text: str) -> Message:
+    text = text.strip()
+    if not 1 <= len(text) <= 500 or "\x00" in text:
+        raise InvalidMessage("Enter a message of 1 to 500 characters without null characters.")
+    if author.group_id != group.pk:
+        raise InvalidMessage("The author must belong to this group.")
+    # A poll cursor follows IDs. Serialize inserts per group so a lower ID
+    # cannot commit after another sender's higher ID has already been polled.
+    Group.objects.select_for_update().only("pk").get(pk=group.pk)
+    return Message.objects.create(group=group, author=author, text=text)
