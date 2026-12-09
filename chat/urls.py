@@ -1,0 +1,11 @@
+from django.urls import path
+
+from . import views
+
+app_name = "chat"
+urlpatterns = [
+    path("groups/", views.group_list, name="group_list"),
+    path("groups/new/", views.group_new, name="group_new"),
+    path("groups/<int:group_id>/", views.group_detail, name="group_detail"),
+    path("join/<str:token>/", views.join, name="join"),
+]

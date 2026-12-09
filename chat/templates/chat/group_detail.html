@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% block title %}{{ group.name }} · SplitPilot{% endblock %}
+{% block content %}
+<a class="link text-sm" href="{% url 'chat:group_list' %}">Your groups</a>
+<h1 class="mt-4 break-words text-3xl font-semibold">{{ group.name }}</h1>
+<p class="mt-1">{{ group.get_payment_mode_display }} payments</p>
+<section class="mt-6 max-w-lg rounded-xl border border-stone-200 bg-white p-5">
+  <h2 class="text-xl font-semibold">Members</h2>
+  <ul class="my-4 divide-y divide-stone-200">
+    {% for person in members %}
+      <li class="break-words py-2">{{ person.display_name }}{% if person.pk == member.pk %} (you){% endif %}</li>
+    {% endfor %}
+  </ul>
+  <label class="block font-medium" for="invite-link">Invite link</label>
+  <div class="mt-1 flex flex-wrap items-center gap-2">
+    <input class="input min-w-0 flex-1" id="invite-link" value="{{ invite_url }}" readonly>
+    <button class="btn" id="copy-link" type="button">Copy link</button>
+  </div>
+  <p class="mt-1 text-sm" id="copy-status" aria-live="polite"></p>
+</section>
+<script>
+  document.getElementById("copy-link").addEventListener("click", async () => {
+    const input = document.getElementById("invite-link");
+    const status = document.getElementById("copy-status");
+    try {
+      await navigator.clipboard.writeText(input.value);
+      status.textContent = "Link copied.";
+    } catch {
+      input.select();
+      status.textContent = "Link selected. Copy it to share.";
+    }
+  });
+</script>
+{% endblock %}

@@ -6,16 +6,38 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}SplitPilot{% endblock %}</title>
   <link rel="stylesheet" href="{% static 'css/app.css' %}">
+  <script defer src="https://cdn.jsdelivr.net/npm/htmx.org@2.0.11/dist/htmx.min.js"
+          integrity="sha384-2OatzQy1H+Zd/IIrjr1TcuDGqLXeHhbooAyJY1KdQMKnr4LZ22k31GBLdYKHmVjg" crossorigin="anonymous"></script>
 </head>
-<body class="min-h-screen bg-stone-50 text-stone-900 antialiased">
+<body hx-headers='{"X-CSRFToken": "{{ csrf_token }}"}' class="min-h-screen bg-stone-50 text-stone-900 antialiased">
   <header class="border-b border-stone-200">
-    <div class="mx-auto flex max-w-5xl items-center gap-3 px-6 py-5">
+    <div class="mx-auto flex max-w-5xl flex-wrap items-center gap-3 px-6 py-5">
       <span aria-hidden="true" class="grid size-9 place-items-center rounded-lg bg-teal-800 font-bold text-white">S</span>
       <a href="{% url 'home' %}" class="text-xl font-bold tracking-tight">SplitPilot</a>
+      <nav aria-label="Account" class="ml-auto flex max-w-full flex-wrap items-center gap-3 text-sm">
+        {% if user.is_authenticated %}
+          <span class="break-all">{{ user.first_name }}</span>
+          <form method="post" action="{% url 'logout' %}">{% csrf_token %}<button class="btn btn-sm">Log out</button></form>
+        {% else %}
+          <a href="{% url 'login' %}{% if next %}?next={{ next|urlencode:"" }}{% endif %}">Log in</a>
+          <a class="btn btn-sm" href="{% url 'signup' %}{% if next %}?next={{ next|urlencode:"" }}{% endif %}">Sign up</a>
+        {% endif %}
+      </nav>
     </div>
   </header>
   <main class="mx-auto max-w-5xl px-6 py-12 md:py-24">
     {% block content %}{% endblock %}
   </main>
+  <div class="toast" aria-live="polite"><p id="request-error" hidden class="alert alert-error"></p></div>
+  <script>
+    const requestError = document.getElementById("request-error");
+    function showRequestError() {
+      requestError.textContent = "Request failed. Please try again.";
+      requestError.hidden = false;
+    }
+    document.addEventListener("htmx:responseError", showRequestError);
+    document.addEventListener("htmx:sendError", showRequestError);
+    document.addEventListener("htmx:beforeRequest", () => { requestError.hidden = true; });
+  </script>
 </body>
 </html>

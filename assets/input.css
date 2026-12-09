@@ -1,5 +1,21 @@
 @import "tailwindcss" source(none);
 @source "../templates";
+@source "../accounts/templates";
+@source "../chat/templates";
 @plugin "./.tools/daisyui-5.8.3.mjs" {
   themes: light --default;
+}
+
+.auth-form input:not([type="hidden"]),
+.group-form input[type="text"] {
+  @apply w-full rounded-md border border-stone-400 bg-white px-3 py-2;
+}
+.auth-form label, .group-form label, .group-form legend {
+  @apply mb-1 block font-medium;
+}
+.auth-form .helptext, .group-form .helptext {
+  @apply my-1 text-sm text-stone-600;
+}
+.auth-form .errorlist, .group-form .errorlist {
+  @apply my-1 text-sm font-medium text-red-800;
 }

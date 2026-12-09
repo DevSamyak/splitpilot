@@ -1,0 +1,9 @@
+{% extends "base.html" %}
+{% block title %}Join group · SplitPilot{% endblock %}
+{% block content %}
+<section class="mx-auto max-w-md">
+  <h1 class="break-words text-3xl font-semibold">Join {{ group.name }}</h1>
+  <p class="mb-5 mt-2">{{ member_count }} member{{ member_count|pluralize }} · {{ group.get_payment_mode_display }} payments</p>
+  {% include "chat/_group_form.html" with button="Join group" %}
+</section>
+{% endblock %}

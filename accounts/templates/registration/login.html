@@ -1,0 +1,2 @@
+{% extends "accounts/auth_form.html" %}
+{% block switch_account %}New to SplitPilot? <a class="link" href="{% url 'signup' %}{% if next %}?next={{ next|urlencode:"" }}{% endif %}">Sign up</a>{% endblock %}
