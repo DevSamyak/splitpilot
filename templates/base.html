@@ -1,0 +1,21 @@
+{% load static %}
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}SplitPilot{% endblock %}</title>
+  <link rel="stylesheet" href="{% static 'css/app.css' %}">
+</head>
+<body class="min-h-screen bg-stone-50 text-stone-900 antialiased">
+  <header class="border-b border-stone-200">
+    <div class="mx-auto flex max-w-5xl items-center gap-3 px-6 py-5">
+      <span aria-hidden="true" class="grid size-9 place-items-center rounded-lg bg-teal-800 font-bold text-white">S</span>
+      <a href="{% url 'home' %}" class="text-xl font-bold tracking-tight">SplitPilot</a>
+    </div>
+  </header>
+  <main class="mx-auto max-w-5xl px-6 py-12 md:py-24">
+    {% block content %}{% endblock %}
+  </main>
+</body>
+</html>

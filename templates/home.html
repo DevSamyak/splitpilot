@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block title %}Shared expenses · SplitPilot{% endblock %}
+{% block content %}
+<div class="grid items-center gap-10 md:grid-cols-2 md:gap-16">
+  <section aria-labelledby="intro">
+    <h1 id="intro" class="max-w-sm text-5xl font-semibold tracking-tight md:text-6xl">Splitting the dinner bill</h1>
+    <p class="mt-5 max-w-prose text-lg leading-relaxed text-stone-600">Aman paid for five friends, himself included. Here’s how an equal split works out.</p>
+  </section>
+  <section aria-labelledby="receipt" class="card border border-stone-200 bg-white shadow-sm">
+    <div class="card-body gap-5 p-6 sm:p-8">
+      <h2 id="receipt" class="card-title">Example expense</h2>
+      <dl class="space-y-4">
+        <div class="flex flex-wrap justify-between gap-2"><dt>Paid by Aman</dt><dd class="font-semibold">₹2,500</dd></div>
+        <div class="flex flex-wrap justify-between gap-2"><dt>Split between</dt><dd>5 people</dd></div>
+        <div class="border-t border-dashed border-stone-300 pt-5">
+          <dt>Each person’s share</dt>
+          <dd class="mt-1 text-4xl font-bold tracking-tight text-teal-800">₹500</dd>
+        </div>
+      </dl>
+      <p class="text-sm leading-relaxed text-stone-600">The other four friends each owe Aman ₹500.</p>
+    </div>
+  </section>
+</div>
+{% endblock %}

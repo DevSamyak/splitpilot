@@ -1,0 +1,14 @@
+/.env
+/venv/
+/.venv/
+__pycache__/
+.pytest_cache/
+/assets/.tools/
+/static/css/app.css
+/staticfiles/
+
+# Local documentation, agent instructions, and session records
+*.[mM][dD]
+/docs/
+.agents/
+.codex/
