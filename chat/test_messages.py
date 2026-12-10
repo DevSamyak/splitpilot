@@ -5,8 +5,8 @@ from django.db import IntegrityError, transaction
 from django.urls import reverse
 
 from accounts.models import User
-from .models import Group, Message
-from .services import InvalidMessage, create_group, post_message, post_pilot_message
+from .models import Conversation, Group, Message
+from .services import InvalidMessage, create_group, join_group, post_message, post_pilot_message
 
 pytestmark = pytest.mark.django_db
 
@@ -61,8 +61,10 @@ def test_group_isolation(client, member):
 
 
 def test_initial_history_is_latest_fifty_in_order(client, member):
+    conv = Conversation.objects.get(group=member.group)
     rows = Message.objects.bulk_create([
-        Message(group=member.group, author=member, text=f"Message {i}") for i in range(55)
+        Message(conversation=conv, sender=member.user, group=member.group, author=member, text=f"Message {i}")
+        for i in range(55)
     ])
     page = client.get(reverse("chat:group_detail", args=[member.group_id]), secure=True)
     assert [m.pk for m in page.context["chat_messages"]] == [m.pk for m in rows[-50:]]
@@ -70,13 +72,14 @@ def test_initial_history_is_latest_fifty_in_order(client, member):
 
 
 def test_db_rejects_blank_message(member):
+    conv = Conversation.objects.get(group=member.group)
     with pytest.raises(IntegrityError), transaction.atomic():
-        Message.objects.create(group=member.group, author=member, text=" \t")
+        Message.objects.create(conversation=conv, sender=member.user, group=member.group, author=member, text=" \t")
 
 
 def test_chat_marks_own_other_and_pilot_messages(client, member):
     other_user = User.objects.create_user(username="second")
-    other = member.group.memberships.create(user=other_user, display_name="Aman")
+    other = join_group(user=other_user, token=member.group.invite_token, display_name="Aman")
     post_message(group=member.group, author=member, text="Hello")
     post_message(group=member.group, author=other, text="Hi there")
     post_pilot_message(group=member.group, recipient=member, kind=Message.Kind.PILOT, text="Private note")
@@ -91,8 +94,16 @@ def test_chat_marks_own_other_and_pilot_messages(client, member):
     assert 'badge-sm">Pilot</span>' in inbox.text
     assert "Private note" in inbox.text
 
+    group_conv = Conversation.objects.get(group=member.group)
     with pytest.raises(IntegrityError), transaction.atomic():
-        Message.objects.create(group=member.group, author=None, recipient=None, text="Unaddressed")
+        Message.objects.create(
+            conversation=group_conv,
+            group=member.group,
+            sender=None,
+            author=None,
+            recipient=None,
+            text="Unaddressed",
+        )
 
     with pytest.raises(IntegrityError), transaction.atomic():
         Group.objects.create(

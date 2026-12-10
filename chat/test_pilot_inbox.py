@@ -9,7 +9,7 @@ from PIL import Image
 import pytest
 
 from accounts.models import User
-from chat.models import Message
+from chat.models import Conversation, Message
 from chat.selectors import group_messages, group_messages_after, pilot_inbox, pilot_inbox_after, pilot_unread_count
 from chat.services import InvalidMessage, create_group, join_group, post_message, post_pilot_message
 from expenses import clock
@@ -220,5 +220,14 @@ def test_pilot_attachment_isolation_and_real_group_hides_razorpay_placeholder(cl
         post_pilot_message(group=real_group, recipient=g["kabir"], kind=Message.Kind.PILOT, text="Cross group")
     with pytest.raises(InvalidMessage):
         post_pilot_message(group=real_group, recipient=kabir_r, kind=Message.Kind.PILOT, text="   ")
+    real_conv = Conversation.objects.get(group=real_group)
     with pytest.raises(IntegrityError), transaction.atomic():
-        Message.objects.create(group=real_group, author=None, recipient=None, text="Bad constraint")
+        Message.objects.create(
+            conversation=real_conv,
+            group=real_group,
+            sender=None,
+            author=None,
+            recipient=None,
+            kind=Message.Kind.PILOT,
+            text="Bad constraint",
+        )

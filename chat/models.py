@@ -11,7 +11,8 @@ def pilot_attachment_upload_to(instance: "Message", filename: str) -> str:
     ext = filename.rsplit(".", 1)[-1].lower() if "." in filename else "png"
     if ext not in {"png", "jpg", "webp"}:
         ext = "png"
-    return f"pilot/group_{instance.group_id}/{uuid.uuid4().hex}.{ext}"
+    bucket = f"group_{instance.group_id}" if instance.group_id else f"conv_{instance.conversation_id or 'pending'}"
+    return f"pilot/{bucket}/{uuid.uuid4().hex}.{ext}"
 
 
 class Group(models.Model):
@@ -62,6 +63,87 @@ class ActivityLog(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
 
 
+class Conversation(models.Model):
+    """Message container for one group, a two-user direct chat, or a user's Pilot thread."""
+
+    class Kind(models.TextChoices):
+        GROUP = "group", "Group"
+        DIRECT = "direct", "Direct"
+        PILOT = "pilot", "Pilot"
+
+    kind = models.CharField(max_length=10, choices=Kind)
+    group = models.ForeignKey(
+        Group,
+        null=True,
+        blank=True,
+        on_delete=models.CASCADE,
+        related_name="conversations",
+    )
+    direct_key = models.CharField(max_length=64, null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(kind__in=["group", "direct", "pilot"]),
+                name="chat_conv_valid_kind",
+            ),
+            models.CheckConstraint(
+                condition=(
+                    models.Q(kind="group", group__isnull=False, direct_key__isnull=True)
+                    | (
+                        models.Q(kind="direct", group__isnull=True, direct_key__isnull=False)
+                        & ~models.Q(direct_key="")
+                    )
+                    | models.Q(kind="pilot", group__isnull=True, direct_key__isnull=True)
+                ),
+                name="chat_conv_kind_targets",
+            ),
+            models.UniqueConstraint(
+                fields=["group"],
+                condition=models.Q(group__isnull=False),
+                name="chat_conv_unique_group",
+            ),
+            models.UniqueConstraint(
+                fields=["direct_key"],
+                condition=models.Q(direct_key__isnull=False),
+                name="chat_conv_unique_direct_key",
+            ),
+        ]
+
+    def clean(self) -> None:
+        super().clean()
+        if self.direct_key == "":
+            self.direct_key = None
+        if self.kind == self.Kind.GROUP:
+            if not self.group_id or self.direct_key is not None:
+                raise ValidationError("Group conversations require a group and no direct_key.")
+        elif self.kind == self.Kind.DIRECT:
+            if self.group_id is not None or not self.direct_key:
+                raise ValidationError("Direct conversations require a direct_key and no group.")
+        elif self.kind == self.Kind.PILOT:
+            if self.group_id is not None or self.direct_key is not None:
+                raise ValidationError("Pilot conversations cannot set group or direct_key.")
+
+
+class ConversationMember(models.Model):
+    """Per-user membership and read cursor within a conversation."""
+
+    conversation = models.ForeignKey(Conversation, related_name="members", on_delete=models.CASCADE)
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        related_name="conversation_memberships",
+        on_delete=models.PROTECT,
+    )
+    joined_at = models.DateTimeField(auto_now_add=True)
+    last_read_message_id = models.PositiveBigIntegerField(default=0)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["conversation", "user"], name="chat_conv_member_unique"),
+        ]
+
+
 class Message(models.Model):
     class Kind(models.TextChoices):
         TEXT = "text", "Text"
@@ -69,9 +151,27 @@ class Message(models.Model):
         EXPENSE_CARD = "expense_card", "Expense card"
         PAYMENT_REQUEST = "payment_request", "Payment request"
         REMINDER = "reminder", "Reminder"
+        PROOF = "proof", "Proof"
         PROOF_RESULT = "proof_result", "Proof result"
 
-    group = models.ForeignKey(Group, on_delete=models.CASCADE)
+    PILOT_KINDS = frozenset(
+        {Kind.PILOT, Kind.EXPENSE_CARD, Kind.PAYMENT_REQUEST, Kind.REMINDER, Kind.PROOF_RESULT}
+    )
+
+    conversation = models.ForeignKey(
+        Conversation,
+        on_delete=models.CASCADE,
+        related_name="messages",
+    )
+    sender = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.PROTECT,
+        related_name="sent_messages",
+    )
+    dedupe_key = models.CharField(max_length=128, blank=True, default="")
+    group = models.ForeignKey(Group, null=True, blank=True, on_delete=models.CASCADE)
     author = models.ForeignKey(Membership, null=True, blank=True, on_delete=models.PROTECT)
     recipient = models.ForeignKey(
         Membership,
@@ -88,27 +188,51 @@ class Message(models.Model):
 
     class Meta:
         indexes = [
+            models.Index(fields=["conversation", "id"], name="chat_message_conv_id_idx"),
             models.Index(fields=["group", "id"], name="chat_message_group_id_idx"),
             models.Index(fields=["group", "recipient", "id"], name="chat_msg_recip_id_idx"),
         ]
         constraints = [
             models.CheckConstraint(condition=models.Q(text__regex=r"[^[:space:]]"), name="chat_message_has_text"),
             models.CheckConstraint(
-                condition=models.Q(author__isnull=False) | models.Q(recipient__isnull=False),
-                name="chat_msg_author_or_recipient",
+                condition=(
+                    models.Q(sender__isnull=False)
+                    | models.Q(kind__in=["pilot", "expense_card", "payment_request", "reminder", "proof_result"])
+                ),
+                name="chat_msg_sender_or_pilot_kind",
             ),
             models.CheckConstraint(
                 condition=models.Q(
-                    kind__in=["text", "pilot", "expense_card", "payment_request", "reminder", "proof_result"]
+                    kind__in=[
+                        "text",
+                        "pilot",
+                        "expense_card",
+                        "payment_request",
+                        "reminder",
+                        "proof",
+                        "proof_result",
+                    ]
                 ),
                 name="chat_msg_valid_kind",
+            ),
+            models.UniqueConstraint(
+                fields=["conversation", "dedupe_key"],
+                condition=~models.Q(dedupe_key=""),
+                name="chat_msg_unique_dedupe_key",
             ),
         ]
 
     def clean(self) -> None:
         super().clean()
-        if self.author_id is None and self.recipient_id is None:
-            raise ValidationError("Pilot messages must target a specific group member.")
+        if self.sender_id is None and self.kind not in self.PILOT_KINDS:
+            raise ValidationError("Non-Pilot messages require a sender.")
+        if self.conversation_id:
+            if self.conversation.kind == Conversation.Kind.GROUP and (
+                self.sender_id is None or self.kind != self.Kind.TEXT
+            ):
+                raise ValidationError("Group conversations only allow human text messages.")
+            if self.kind == self.Kind.PROOF and self.conversation.kind != Conversation.Kind.DIRECT:
+                raise ValidationError("Proof messages are allowed only in direct conversations.")
         if self.author_id and self.group_id and self.author.group_id != self.group_id:
             raise ValidationError({"author": "Message author must belong to this group."})
         if self.recipient_id and self.group_id and self.recipient.group_id != self.group_id:

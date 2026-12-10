@@ -9,9 +9,11 @@ from .forms import GroupForm, JoinForm, UpiIdForm
 from .models import Group, Message
 from .selectors import (
     get_membership_or_404,
+    group_conversation_or_404,
     group_messages,
-    group_messages_after,
     groups_for_user,
+    messages as conversation_messages,
+    messages_after as conversation_messages_after,
     pilot_inbox,
     pilot_inbox_after,
     pilot_unread_count,
@@ -24,7 +26,7 @@ from .services import (
     create_group,
     join_group,
     mark_pilot_inbox_seen,
-    post_message,
+    post_conversation_message,
     update_upi_id,
 )
 from .uploads import serve_private_image
@@ -87,11 +89,11 @@ def join(request, token):
 @login_required
 @require_GET
 def group_detail(request, group_id):
-    member = get_membership_or_404(request.user, group_id)
+    member, conv = group_conversation_or_404(request.user, group_id)
     context = _group_shell_context(
         request,
         member,
-        chat_messages=group_messages(member.group),
+        chat_messages=conversation_messages(conv),
         active_tab="chat",
     )
     return render(request, "chat/group_detail.html", context)
@@ -142,15 +144,19 @@ def _parse_after_id(request) -> int:
 @login_required
 @require_http_methods(["GET", "POST"])
 def messages(request, group_id):
-    member = get_membership_or_404(request.user, group_id)
+    member, conv = group_conversation_or_404(request.user, group_id)
     if request.method == "POST":
         try:
-            post_message(group=member.group, author=member, text=request.POST.get("text", ""))
+            post_conversation_message(
+                conversation=conv,
+                sender=request.user,
+                text=request.POST.get("text", ""),
+            )
         except InvalidMessage as exc:
             return HttpResponseBadRequest(str(exc), content_type="text/plain")
         return HttpResponse(status=204, headers={"HX-Trigger": "message-sent"})
     after_id = _parse_after_id(request)
-    new_messages = list(group_messages_after(member.group, after_id))
+    new_messages = list(conversation_messages_after(conv, after_id))
     if not new_messages:
         return HttpResponse(status=204)
     return render(request, "chat/_message_list.html", {

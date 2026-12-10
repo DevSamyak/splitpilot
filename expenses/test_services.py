@@ -350,4 +350,4 @@ def test_due_at_migration_backfills_existing_row_preserving_ids_and_shares():
         )
     finally:
         executor.loader.build_graph()
-        executor.migrate(migrate_latest)
+        executor.migrate(executor.loader.graph.leaf_nodes())
