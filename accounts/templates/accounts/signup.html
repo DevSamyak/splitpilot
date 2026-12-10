@@ -1,2 +1,2 @@
 {% extends "accounts/auth_form.html" %}
-{% block switch_account %}Already have an account? <a class="link" href="{% url 'login' %}{% if next %}?next={{ next|urlencode:"" }}{% endif %}">Log in</a>{% endblock %}
+{% block switch_account %}Already have an account? <a class="link font-medium text-teal-800 hover:text-teal-900" href="{% url 'login' %}{% if next %}?next={{ next|urlencode:"" }}{% endif %}">Log in</a>{% endblock %}

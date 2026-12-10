@@ -1,11 +1,16 @@
-<form id="composer" class="flex shrink-0 items-end gap-2 border-t border-stone-200 px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]"
+<form id="composer" class="flex shrink-0 items-end gap-2 border-t border-stone-200 bg-white px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]"
       method="post" action="{% url 'chat:messages' group.pk %}" hx-post="{% url 'chat:messages' group.pk %}"
       hx-swap="none" hx-disabled-elt="find button" hx-indicator="#send-spinner">
   {% csrf_token %}
-  <label for="chat-text" class="sr-only">Message</label>
-  <textarea id="chat-text" name="text" rows="2" required maxlength="500" placeholder="Message"
-            class="textarea min-w-0 flex-1 resize-none"></textarea>
-  <button type="submit" class="btn bg-teal-800 text-white">
+  <div class="min-w-0 flex-1">
+    <label for="chat-text" class="sr-only">Message</label>
+    <textarea id="chat-text" name="text" rows="1" required maxlength="500" placeholder="Message {{ group.name }}"
+              class="textarea min-h-[2.75rem] max-h-32 w-full resize-none overflow-y-auto border-stone-300 bg-stone-50 leading-snug transition focus:border-teal-800 focus:bg-white focus:outline-none focus:ring-2 focus:ring-teal-800/20"></textarea>
+    <span id="char-count" hidden aria-live="polite"
+          class="mt-1 block text-right text-[11px] font-medium tabular-nums text-stone-500"></span>
+  </div>
+  <button type="submit"
+          class="btn shrink-0 border-0 bg-teal-800 text-white shadow-2xs transition duration-150 hover:bg-teal-900 active:scale-[0.98] disabled:opacity-65">
     <span id="send-spinner" aria-hidden="true" class="htmx-indicator loading loading-spinner loading-xs"></span>
     Send
   </button>

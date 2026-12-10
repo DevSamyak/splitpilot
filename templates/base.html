@@ -10,34 +10,65 @@
           integrity="sha384-2OatzQy1H+Zd/IIrjr1TcuDGqLXeHhbooAyJY1KdQMKnr4LZ22k31GBLdYKHmVjg" crossorigin="anonymous"></script>
 </head>
 <body hx-headers='{"X-CSRFToken": "{{ csrf_token }}"}' class="{% block page_layout %}min-h-screen{% endblock %} bg-stone-50 text-stone-900 antialiased">
-  <header class="border-b border-stone-200">
-    <div class="mx-auto flex max-w-5xl flex-wrap items-center gap-3 px-6 py-5">
-      <span aria-hidden="true" class="grid size-9 place-items-center rounded-lg bg-teal-800 font-bold text-white">S</span>
-      <a href="{% url 'home' %}" class="text-xl font-bold tracking-tight">SplitPilot</a>
-      <nav aria-label="Account" class="ml-auto flex max-w-full flex-wrap items-center gap-3 text-sm">
+  <header class="border-b border-stone-200 bg-white/80 backdrop-blur-xs">
+    <div class="mx-auto flex max-w-5xl flex-wrap items-center gap-3 px-4 py-4 sm:px-6">
+      <a href="{% url 'home' %}" class="inline-flex items-center gap-2.5 rounded-lg transition active:scale-[0.98]">
+        <span aria-hidden="true" class="grid size-9 place-items-center rounded-lg bg-teal-800 font-bold text-white shadow-2xs">S</span>
+        <span class="text-xl font-bold tracking-tight text-stone-900">SplitPilot</span>
+      </a>
+      <nav aria-label="Account" class="ml-auto flex max-w-full flex-wrap items-center gap-2.5 text-sm">
         {% if user.is_authenticated %}
-          <span class="break-all">{{ user.first_name }}</span>
-          <form method="post" action="{% url 'logout' %}">{% csrf_token %}<button class="btn btn-sm">Log out</button></form>
+          <span class="inline-flex max-w-[10rem] items-center gap-2 rounded-full border border-stone-200 bg-stone-100 px-2.5 py-1 text-xs font-medium text-stone-800">
+            <span aria-hidden="true" class="grid size-5 shrink-0 place-items-center rounded-full bg-teal-800 text-[11px] font-semibold text-white">{{ user.first_name|slice:":1"|upper|default:"?" }}</span>
+            <span class="truncate">{{ user.first_name }}</span>
+          </span>
+          <form method="post" action="{% url 'logout' %}">
+            {% csrf_token %}
+            <button class="btn btn-sm border-stone-300 bg-white text-stone-800 transition hover:bg-stone-100 active:scale-[0.98]">Log out</button>
+          </form>
         {% else %}
-          <a href="{% url 'login' %}{% if next %}?next={{ next|urlencode:"" }}{% endif %}">Log in</a>
-          <a class="btn btn-sm" href="{% url 'signup' %}{% if next %}?next={{ next|urlencode:"" }}{% endif %}">Sign up</a>
+          <a class="rounded-lg px-3 py-1.5 font-medium text-stone-700 transition hover:bg-stone-100 hover:text-stone-900 active:scale-[0.98]"
+             href="{% url 'login' %}{% if next %}?next={{ next|urlencode:"" }}{% endif %}">Log in</a>
+          <a class="btn btn-sm border-0 bg-teal-800 text-white shadow-2xs transition hover:bg-teal-900 active:scale-[0.98]"
+             href="{% url 'signup' %}{% if next %}?next={{ next|urlencode:"" }}{% endif %}">Sign up</a>
         {% endif %}
       </nav>
     </div>
   </header>
-  <main class="{% block main_layout %}mx-auto max-w-5xl px-6 py-12 md:py-24{% endblock %}">
+  <main class="{% block main_layout %}mx-auto max-w-5xl px-4 py-10 sm:px-6 md:py-20{% endblock %}">
     {% block content %}{% endblock %}
   </main>
-  <div class="toast" aria-live="polite"><p id="request-error" hidden class="alert alert-error"></p></div>
+  <div class="toast toast-end z-50 max-w-[calc(100vw-2rem)]" aria-live="polite">
+    <div id="request-error" hidden role="alert" class="alert alert-error border border-red-200 bg-red-50 text-red-900 shadow-lg">
+      <div class="flex items-center justify-between gap-3">
+        <span id="request-error-text" class="text-sm font-medium">Request failed. Please try again.</span>
+        <button id="request-error-close" type="button" aria-label="Dismiss error"
+                class="btn btn-ghost btn-xs text-red-800 hover:bg-red-100">Dismiss</button>
+      </div>
+    </div>
+  </div>
   <script>
     const requestError = document.getElementById("request-error");
-    function showRequestError() {
-      requestError.textContent = "Request failed. Please try again.";
-      requestError.hidden = false;
+    const requestErrorText = document.getElementById("request-error-text");
+    const requestErrorClose = document.getElementById("request-error-close");
+    let hideToastTimer;
+
+    function hideRequestError() {
+      clearTimeout(hideToastTimer);
+      requestError.hidden = true;
     }
+
+    function showRequestError() {
+      clearTimeout(hideToastTimer);
+      requestErrorText.textContent = "Request failed. Please try again.";
+      requestError.hidden = false;
+      hideToastTimer = setTimeout(hideRequestError, 5000);
+    }
+
+    requestErrorClose.addEventListener("click", hideRequestError);
     document.addEventListener("htmx:responseError", showRequestError);
     document.addEventListener("htmx:sendError", showRequestError);
-    document.addEventListener("htmx:beforeRequest", () => { requestError.hidden = true; });
+    document.addEventListener("htmx:beforeRequest", hideRequestError);
   </script>
 </body>
 </html>

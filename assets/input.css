@@ -6,20 +6,68 @@
   themes: light --default;
 }
 
-.auth-form input:not([type="hidden"]),
+.auth-form input:not([type="hidden"]):not([type="radio"]):not([type="checkbox"]),
 .group-form input[type="text"] {
-  @apply w-full rounded-md border border-stone-400 bg-white px-3 py-2;
+  @apply w-full rounded-lg border border-stone-300 bg-white px-3.5 py-2.5 text-stone-900 shadow-2xs transition duration-150 placeholder:text-stone-400 focus:border-teal-800 focus:outline-none focus:ring-2 focus:ring-teal-800/20;
 }
-.auth-form label, .group-form label, .group-form legend {
-  @apply mb-1 block font-medium;
+
+.auth-form .has-password-toggle input {
+  @apply pr-16;
 }
-.auth-form .helptext, .group-form .helptext {
-  @apply my-1 text-sm text-stone-600;
+
+.auth-form label,
+.group-form label.field-label,
+.group-form legend {
+  @apply mb-1.5 block text-sm font-medium text-stone-800;
 }
-.auth-form .errorlist, .group-form .errorlist {
-  @apply my-1 text-sm font-medium text-red-800;
+
+.auth-form .helptext,
+.group-form .helptext {
+  @apply mt-1.5 block text-xs leading-relaxed text-stone-600;
+}
+
+.auth-form .errorlist,
+.group-form .errorlist {
+  @apply mt-1.5 space-y-0.5 text-xs font-medium text-red-800;
 }
 
 #chat-history:has([data-message-id]) #empty-chat {
   display: none;
+}
+
+@keyframes msg-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+#chat-history [data-message-id]:not([data-initial]) {
+  animation: msg-in 180ms ease-out both;
+}
+
+#request-error:not([hidden]) {
+  animation: toast-in 200ms ease-out both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #chat-history [data-message-id]:not([data-initial]),
+  #request-error:not([hidden]) {
+    animation: none;
+  }
 }

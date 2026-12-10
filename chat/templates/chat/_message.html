@@ -1,12 +1,12 @@
 <article class="chat {% if message.author_id == member.pk %}chat-end{% else %}chat-start{% endif %}" data-message-id="{{ message.pk }}">
-  <header class="chat-header flex flex-wrap items-baseline gap-2 text-sm">
+  <header class="chat-header mb-0.5 flex flex-wrap items-baseline gap-2 text-xs text-stone-700">
     {% if message.author_id %}
-      <strong class="break-all">{{ message.author.display_name }}</strong>
-      {% if message.author_id == member.pk %}<span>(you)</span>{% endif %}
+      <strong class="break-all font-semibold text-stone-900">{{ message.author.display_name }}</strong>
+      {% if message.author_id == member.pk %}<span class="text-stone-500">(you)</span>{% endif %}
     {% else %}
       <span class="badge badge-neutral badge-sm">Pilot</span>
     {% endif %}
-    <time class="text-xs text-stone-600" datetime="{{ message.created_at|date:'c' }}">{{ message.created_at|date:"H:i" }}</time>
+    <time class="text-[11px] text-stone-500 tabular-nums" datetime="{{ message.created_at|date:'c' }}">{{ message.created_at|date:"H:i" }}</time>
   </header>
-  <p class="chat-bubble min-w-0 whitespace-pre-wrap wrap-anywhere {% if message.author_id == member.pk %}bg-teal-800 text-white{% else %}bg-stone-200 text-stone-900{% endif %}">{{ message.text }}</p>
+  <p class="chat-bubble min-w-0 whitespace-pre-wrap wrap-anywhere leading-relaxed shadow-2xs {% if message.author_id == member.pk %}bg-teal-800 text-white{% else %}border border-stone-200 bg-white text-stone-900{% endif %}">{{ message.text }}</p>
 </article>

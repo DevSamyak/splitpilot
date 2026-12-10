@@ -1,24 +1,118 @@
 {% extends "base.html" %}
 {% block title %}Shared expenses · SplitPilot{% endblock %}
 {% block content %}
-<div class="grid items-center gap-10 md:grid-cols-2 md:gap-16">
+<div class="grid items-center gap-10 md:grid-cols-2 md:gap-14">
   <section aria-labelledby="intro">
-    <h1 id="intro" class="max-w-sm text-5xl font-semibold tracking-tight md:text-6xl">Splitting the dinner bill</h1>
-    <p class="mt-5 max-w-prose text-lg leading-relaxed text-stone-600">Aman paid for five friends, himself included. Here’s how an equal split works out.</p>
+    <span class="inline-flex items-center gap-2 rounded-full border border-teal-800/20 bg-teal-50 px-3 py-1 text-xs font-semibold text-teal-800">
+      Group chat + verified ledger
+    </span>
+    <h1 id="intro" class="mt-4 max-w-md text-4xl font-semibold tracking-tight text-stone-900 sm:text-5xl md:text-6xl">
+      Splitting the dinner bill
+    </h1>
+    <p class="mt-4 max-w-prose text-base leading-relaxed text-stone-600 sm:text-lg">
+      Aman paid for five friends, himself included. Toggle the split below to see how SplitPilot updates everyone’s balance when plans change.
+    </p>
+    <div class="mt-7 flex flex-wrap items-center gap-3">
+      <a href="{% url 'signup' %}"
+         class="btn border-0 bg-teal-800 px-6 text-white shadow-xs transition duration-150 hover:-translate-y-0.5 hover:bg-teal-900 active:scale-[0.98]">
+        Start a group
+      </a>
+      <a href="{% url 'login' %}"
+         class="btn border-stone-300 bg-white px-5 text-stone-800 transition duration-150 hover:bg-stone-100 active:scale-[0.98]">
+        Log in
+      </a>
+    </div>
   </section>
+
   <section aria-labelledby="receipt" class="card border border-stone-200 bg-white shadow-sm">
-    <div class="card-body gap-5 p-6 sm:p-8">
-      <h2 id="receipt" class="card-title">Example expense</h2>
-      <dl class="space-y-4">
-        <div class="flex flex-wrap justify-between gap-2"><dt>Paid by Aman</dt><dd class="font-semibold">₹2,500</dd></div>
-        <div class="flex flex-wrap justify-between gap-2"><dt>Split between</dt><dd>5 people</dd></div>
-        <div class="border-t border-dashed border-stone-300 pt-5">
-          <dt>Each person’s share</dt>
-          <dd class="mt-1 text-4xl font-bold tracking-tight text-teal-800">₹500</dd>
+    <div class="card-body gap-5 p-5 sm:p-7">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <h2 id="receipt" class="card-title text-lg font-semibold">Example expense</h2>
+        <span class="badge badge-sm border-stone-200 bg-stone-100 text-stone-700">Dinner · Equal split</span>
+      </div>
+
+      <div role="group" aria-label="Split scenario" class="grid grid-cols-2 gap-1.5 rounded-xl bg-stone-100 p-1 text-xs font-medium sm:text-sm">
+        <button type="button" data-split-mode="5" aria-pressed="true"
+                class="split-toggle rounded-lg bg-white px-2.5 py-2 text-stone-900 shadow-2xs transition active:scale-[0.98]">
+          5 friends (₹500)
+        </button>
+        <button type="button" data-split-mode="4" aria-pressed="false"
+                class="split-toggle rounded-lg px-2.5 py-2 text-stone-600 transition hover:text-stone-900 active:scale-[0.98]">
+          Rohit wasn’t there
+        </button>
+      </div>
+
+      <dl class="space-y-3.5 text-sm sm:text-base">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <dt class="text-stone-600">Paid by Aman</dt>
+          <dd class="font-semibold text-stone-900 tabular-nums">₹2,500</dd>
+        </div>
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <dt class="text-stone-600">Split between</dt>
+          <dd id="split-count" class="font-medium text-stone-900 transition-opacity duration-150">5 people</dd>
+        </div>
+
+        <div class="flex flex-wrap gap-1.5 pt-0.5" aria-label="Participants">
+          <span class="badge badge-sm border-teal-800/20 bg-teal-50 text-teal-900">Aman · Paid</span>
+          <span class="badge badge-sm border-stone-200 bg-stone-100 text-stone-800">Mira</span>
+          <span class="badge badge-sm border-stone-200 bg-stone-100 text-stone-800">Karan</span>
+          <span class="badge badge-sm border-stone-200 bg-stone-100 text-stone-800">Neha</span>
+          <span id="rohit-chip" class="badge badge-sm border-stone-200 bg-stone-100 text-stone-800 transition-all duration-200">Rohit</span>
+        </div>
+
+        <div class="border-t border-dashed border-stone-300 pt-4">
+          <dt class="text-sm text-stone-600">Each person’s share</dt>
+          <dd id="split-share" class="mt-1 text-4xl font-bold tracking-tight text-teal-800 tabular-nums transition-all duration-200">₹500</dd>
         </div>
       </dl>
-      <p class="text-sm leading-relaxed text-stone-600">The other four friends each owe Aman ₹500.</p>
+
+      <p id="split-summary" class="rounded-lg bg-stone-50 px-3.5 py-2.5 text-sm leading-relaxed text-stone-700 transition-opacity duration-150">
+        The other four friends each owe Aman ₹500.
+      </p>
     </div>
   </section>
 </div>
+
+<script>
+  const splitButtons = document.querySelectorAll(".split-toggle");
+  const splitCount = document.getElementById("split-count");
+  const splitShare = document.getElementById("split-share");
+  const splitSummary = document.getElementById("split-summary");
+  const rohitChip = document.getElementById("rohit-chip");
+
+  const scenarios = {
+    "5": {
+      count: "5 people",
+      share: "₹500",
+      summary: "The other four friends each owe Aman ₹500.",
+      rohitOut: false,
+    },
+    "4": {
+      count: "4 people",
+      share: "₹625",
+      summary: "Rohit owes ₹0. The remaining three friends each owe Aman ₹625.",
+      rohitOut: true,
+    },
+  };
+
+  for (const btn of splitButtons) {
+    btn.addEventListener("click", () => {
+      const next = scenarios[btn.dataset.splitMode];
+      for (const item of splitButtons) {
+        const active = item === btn;
+        item.setAttribute("aria-pressed", String(active));
+        item.classList.toggle("bg-white", active);
+        item.classList.toggle("text-stone-900", active);
+        item.classList.toggle("shadow-2xs", active);
+        item.classList.toggle("text-stone-600", !active);
+      }
+      splitCount.textContent = next.count;
+      splitShare.textContent = next.share;
+      splitSummary.textContent = next.summary;
+      rohitChip.textContent = next.rohitOut ? "Rohit · ₹0" : "Rohit";
+      rohitChip.classList.toggle("opacity-60", next.rohitOut);
+      rohitChip.classList.toggle("line-through", next.rohitOut);
+    });
+  }
+</script>
 {% endblock %}

@@ -1,14 +1,108 @@
 {% extends "base.html" %}
 {% block title %}{{ heading }} · SplitPilot{% endblock %}
 {% block content %}
-<section class="mx-auto max-w-md rounded-xl border border-stone-200 bg-white p-6">
-  <h1 class="mb-6 text-3xl font-semibold">{{ heading }}</h1>
+<section class="mx-auto max-w-md rounded-2xl border border-stone-200 bg-white p-6 shadow-sm sm:p-8">
+  <div class="mb-6 flex items-center gap-3.5">
+    {% if form.first_name %}
+      <div id="avatar-preview" aria-hidden="true"
+           class="grid size-11 shrink-0 place-items-center rounded-full bg-teal-800 text-lg font-semibold text-white shadow-xs transition-transform duration-150">
+        {{ form.first_name.value|default:""|slice:":1"|upper|default:"?" }}
+      </div>
+      <div>
+        <h1 class="text-2xl font-semibold tracking-tight text-stone-900 sm:text-3xl">{{ heading }}</h1>
+        <p class="text-sm text-stone-600">Create your chat profile to split bills.</p>
+      </div>
+    {% else %}
+      <div aria-hidden="true"
+           class="grid size-11 shrink-0 place-items-center rounded-full border border-teal-800/20 bg-teal-50 text-teal-800">
+        <svg class="size-5" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+          <path fill-rule="evenodd" d="M10 2a4 4 0 00-4 4v2H5a2 2 0 00-2 2v6a2 2 0 002 2h10a2 2 0 002-2v-6a2 2 0 00-2-2h-1V6a4 4 0 00-4-4zm2 6V6a2 2 0 10-4 0v2h4z" clip-rule="evenodd"/>
+        </svg>
+      </div>
+      <div>
+        <h1 class="text-2xl font-semibold tracking-tight text-stone-900 sm:text-3xl">{{ heading }}</h1>
+        <p class="text-sm text-stone-600">Welcome back to your group chats.</p>
+      </div>
+    {% endif %}
+  </div>
+
   <form method="post" class="auth-form space-y-4">
     {% csrf_token %}
     {% if next %}<input type="hidden" name="next" value="{{ next }}">{% endif %}
-    {{ form.as_div }}
-    <button type="submit" class="btn w-full bg-teal-800 text-white">{{ heading }}</button>
+
+    {% if form.non_field_errors %}
+      <div role="alert" class="rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-sm text-red-900">
+        {{ form.non_field_errors }}
+      </div>
+    {% endif %}
+
+    {% for field in form %}
+      <div>
+        <label for="{{ field.id_for_label }}">{{ field.label }}</label>
+        {% if field.field.widget.input_type == "password" %}
+          <div class="relative has-password-toggle">
+            {{ field }}
+            <button type="button" data-toggle-password="{{ field.id_for_label }}" aria-pressed="false"
+                    aria-label="Show {{ field.label|lower }}"
+                    class="absolute inset-y-1.5 right-1.5 rounded-md px-2.5 text-xs font-medium text-stone-600 transition hover:bg-stone-100 hover:text-stone-900 focus:outline-none focus:ring-2 focus:ring-teal-800/30">
+              Show
+            </button>
+          </div>
+        {% else %}
+          {{ field }}
+        {% endif %}
+        {% if field.errors %}
+          <div role="alert">{{ field.errors }}</div>
+        {% endif %}
+        {% if field.help_text %}
+          <div class="helptext">{{ field.help_text }}</div>
+        {% endif %}
+      </div>
+    {% endfor %}
+
+    <button type="submit"
+            class="btn w-full border-0 bg-teal-800 text-white shadow-xs transition duration-150 hover:-translate-y-0.5 hover:bg-teal-900 active:scale-[0.98] disabled:opacity-70">
+      {{ heading }}
+    </button>
   </form>
-  <p class="mt-5 text-sm">{% block switch_account %}{% endblock %}</p>
+
+  <p class="mt-5 border-t border-stone-100 pt-4 text-center text-sm text-stone-600">
+    {% block switch_account %}{% endblock %}
+  </p>
 </section>
+
+<script>
+  const firstNameInput = document.getElementById("id_first_name");
+  const avatarPreview = document.getElementById("avatar-preview");
+  if (firstNameInput && avatarPreview) {
+    const syncAvatar = () => {
+      const firstChar = firstNameInput.value.trim().charAt(0).toUpperCase();
+      avatarPreview.textContent = firstChar || "?";
+    };
+    syncAvatar();
+    firstNameInput.addEventListener("input", syncAvatar);
+  }
+
+  for (const toggleBtn of document.querySelectorAll("[data-toggle-password]")) {
+    toggleBtn.addEventListener("click", () => {
+      const input = document.getElementById(toggleBtn.dataset.togglePassword);
+      if (!input) return;
+      const show = input.type === "password";
+      input.type = show ? "text" : "password";
+      toggleBtn.textContent = show ? "Hide" : "Show";
+      toggleBtn.setAttribute("aria-pressed", String(show));
+    });
+  }
+
+  const authForm = document.querySelector(".auth-form");
+  const submitBtn = authForm && authForm.querySelector('button[type="submit"]');
+  if (authForm && submitBtn) {
+    authForm.addEventListener("submit", () => {
+      submitBtn.disabled = true;
+    });
+    window.addEventListener("pageshow", () => {
+      submitBtn.disabled = false;
+    });
+  }
+</script>
 {% endblock %}
