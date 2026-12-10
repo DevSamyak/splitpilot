@@ -10,6 +10,7 @@ __pycache__/
 
 # Local documentation, agent instructions, and session records
 *.[mM][dD]
+!README.md
 /docs/
 .agents/
 .codex/
