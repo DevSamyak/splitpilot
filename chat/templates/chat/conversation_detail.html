@@ -1,0 +1,92 @@
+{% extends "base.html" %}
+{% block title %}{{ chat_title }} · SplitPilot{% endblock %}
+{% block page_layout %}flex h-dvh flex-col{% endblock %}
+{% block main_layout %}mx-auto flex min-h-0 w-full max-w-3xl flex-1 flex-col border-x border-stone-200 bg-white shadow-2xs{% endblock %}
+{% block content %}
+<header class="flex shrink-0 flex-wrap items-center justify-between gap-2.5 border-b border-stone-200 bg-white px-4 py-3">
+  <div class="min-w-0">
+    <a class="inline-flex items-center gap-1 text-xs font-medium text-teal-800 transition hover:text-teal-900"
+       href="{% url 'chat:chat_list' %}">
+      <span aria-hidden="true">←</span>
+      <span>All chats</span>
+    </a>
+    <div class="mt-0.5 flex flex-wrap items-center gap-2">
+      <h1 class="truncate text-lg font-semibold tracking-tight text-stone-900 sm:text-xl">
+        {{ chat_title }}
+      </h1>
+      <span class="badge badge-xs border-stone-200 bg-stone-100 text-stone-700">
+        {% if conversation.kind == "group" %}Group{% else %}Direct{% endif %}
+      </span>
+    </div>
+  </div>
+  {% if conversation.kind == "group" and group %}
+    <div class="flex flex-wrap items-center gap-2">
+      <a class="btn btn-sm border-stone-300 bg-white text-stone-800 hover:bg-stone-100"
+         href="{% url 'expenses:dashboard' group.pk %}">Expenses</a>
+      <a class="btn btn-sm border-0 bg-teal-800 text-white hover:bg-teal-900"
+         href="{% url 'expenses:expense_new' group.pk %}">Request payment</a>
+    </div>
+  {% endif %}
+</header>
+
+<section id="chat-history" aria-label="Chat history" tabindex="0"
+         class="min-h-0 flex-1 overflow-y-auto overscroll-contain bg-stone-50 px-4 py-4">
+  <p id="empty-chat" class="py-8 text-center text-sm text-stone-600">
+    {% if chat_messages %}Conversation history{% else %}No messages yet. Say hello to start chatting.{% endif %}
+  </p>
+  {% include "chat/_message_list.html" %}
+</section>
+
+{% url 'chat:chat_send' conversation.pk as conv_send_url %}
+{% include "chat/_composer.html" with post_url=conv_send_url placeholder_name=chat_title %}
+
+<script>
+  const historyPanel = document.getElementById("chat-history");
+  for (const item of historyPanel.querySelectorAll("[data-message-id]")) {
+    item.dataset.initial = "1";
+  }
+  historyPanel.scrollTop = historyPanel.scrollHeight;
+
+  let followMessages = true;
+  historyPanel.addEventListener("htmx:beforeSwap", () => {
+    followMessages = historyPanel.scrollHeight - historyPanel.scrollTop - historyPanel.clientHeight < 48;
+  });
+  historyPanel.addEventListener("htmx:afterSwap", () => {
+    if (followMessages) historyPanel.scrollTop = historyPanel.scrollHeight;
+  });
+
+  const composer = document.getElementById("composer");
+  const draft = composer.elements.text;
+  const charCount = document.getElementById("char-count");
+  const isDesktop = window.matchMedia("(pointer: fine)");
+
+  function syncComposer() {
+    draft.style.height = "auto";
+    draft.style.height = `${Math.min(draft.scrollHeight, 128)}px`;
+    const length = draft.value.length;
+    if (length >= 400) {
+      charCount.hidden = false;
+      charCount.textContent = `${length}/500`;
+    } else {
+      charCount.hidden = true;
+    }
+  }
+
+  draft.addEventListener("input", syncComposer);
+  draft.addEventListener("keydown", event => {
+    if (event.key === "Enter" && !event.shiftKey && !event.isComposing && isDesktop.matches) {
+      event.preventDefault();
+      if (draft.value.trim()) composer.requestSubmit();
+    }
+  });
+
+  let submittedText;
+  composer.addEventListener("htmx:beforeRequest", () => { submittedText = draft.value; });
+  composer.addEventListener("htmx:afterRequest", event => {
+    if (event.detail.successful && draft.value === submittedText) {
+      composer.reset();
+      syncComposer();
+    }
+  });
+</script>
+{% endblock %}

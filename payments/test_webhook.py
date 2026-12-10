@@ -14,8 +14,8 @@ from django.urls import reverse
 from django.utils import timezone
 
 from accounts.models import User
-from chat.models import ActivityLog, Message
-from chat.services import create_group, join_group
+from chat.models import ActivityLog, Conversation, Message
+from chat.services import create_group, get_or_create_pilot_conversation, join_group
 from expenses.models import Expense, ExpenseShare
 from expenses.services import create_expense, mark_share_paid
 from payments.models import WebhookEvent
@@ -424,14 +424,20 @@ def test_payment_link_paid_webhook_settles_share_expense_and_notifies_payer(clie
     assert ActivityLog.objects.filter(group=group, action="share_paid").count() == 1
     assert ActivityLog.objects.filter(group=group, action="expense_settled").count() == 0
 
+    payer_pilot = get_or_create_pilot_conversation(user=aman.user)
     payer_notices = list(
-        Message.objects.filter(group=group, recipient=aman, kind=Message.Kind.PILOT).order_by("pk")
+        Message.objects.filter(
+            conversation=payer_pilot,
+            kind=Message.Kind.PILOT,
+            payload__event="share_paid",
+        ).order_by("pk")
     )
     assert len(payer_notices) == 1
     assert "Kabir paid ₹167 via Razorpay" in payer_notices[0].text
     assert "Dinner" in payer_notices[0].text
-    assert Message.objects.filter(group=group, recipient__isnull=True).count() == 0
-    assert Message.objects.filter(group=group, recipient=riya, kind=Message.Kind.PILOT).count() == 0
+    assert Message.objects.filter(conversation__kind=Conversation.Kind.GROUP, conversation__group=group).count() == 0
+    riya_pilot = get_or_create_pilot_conversation(user=riya.user)
+    assert Message.objects.filter(conversation=riya_pilot, kind=Message.Kind.PILOT).count() == 0
 
     # Paying the last remaining share settles the expense.
     body_r = _payment_link_paid_body(
@@ -446,7 +452,22 @@ def test_payment_link_paid_webhook_settles_share_expense_and_notifies_payer(clie
     assert expense.status == Expense.Status.SETTLED
     assert ActivityLog.objects.filter(group=group, action="share_paid").count() == 2
     assert ActivityLog.objects.filter(group=group, action="expense_settled").count() == 1
-    assert Message.objects.filter(group=group, recipient=aman, kind=Message.Kind.PILOT).count() == 2
+    assert (
+        Message.objects.filter(
+            conversation=payer_pilot,
+            kind=Message.Kind.PILOT,
+            payload__event="share_paid",
+        ).count()
+        == 2
+    )
+    assert (
+        Message.objects.filter(
+            conversation=payer_pilot,
+            kind=Message.Kind.PILOT,
+            payload__event="expense_settled",
+        ).count()
+        == 1
+    )
 
 
 @override_settings(RAZORPAY_WEBHOOK_SECRET=WEBHOOK_SECRET, PUBLIC_BASE_URL="https://splitpilot.test")
@@ -474,7 +495,15 @@ def test_duplicate_payment_link_paid_delivery_is_idempotent(client):
     assert WebhookEvent.objects.filter(provider_event_id="evt_dup_paid").count() == 1
     assert share_k.paid_at == first_paid_at
     assert ActivityLog.objects.filter(group=group, action="share_paid").count() == 1
-    assert Message.objects.filter(group=group, recipient=aman, kind=Message.Kind.PILOT).count() == 1
+    payer_pilot = get_or_create_pilot_conversation(user=aman.user)
+    assert (
+        Message.objects.filter(
+            conversation=payer_pilot,
+            kind=Message.Kind.PILOT,
+            payload__event="share_paid",
+        ).count()
+        == 1
+    )
 
 
 @override_settings(RAZORPAY_WEBHOOK_SECRET=WEBHOOK_SECRET, PUBLIC_BASE_URL="https://splitpilot.test")
@@ -492,23 +521,31 @@ def test_payment_link_paid_retries_unfinished_work_on_duplicate_delivery(client,
 
     import expenses.notify as notify_mod
 
-    real_post_pilot = notify_mod.post_pilot_message
+    real_post_pilot = notify_mod.post_pilot_card
 
     def failing_post_pilot(**kwargs):
         raise RuntimeError("Simulated notification failure")
 
-    monkeypatch.setattr(notify_mod, "post_pilot_message", failing_post_pilot)
+    monkeypatch.setattr(notify_mod, "post_pilot_card", failing_post_pilot)
     first = _post_signed_webhook(client, body=body, event_id="evt_retry_1")
     assert first.status_code == 500
 
     event = WebhookEvent.objects.get(provider_event_id="evt_retry_1")
     share_k.refresh_from_db()
+    payer_pilot = get_or_create_pilot_conversation(user=aman.user)
     assert event.processed_at is None
     assert share_k.status == ExpenseShare.Status.PENDING
     assert ActivityLog.objects.filter(group=group, action="share_paid").count() == 0
-    assert Message.objects.filter(group=group, recipient=aman, kind=Message.Kind.PILOT).count() == 0
+    assert (
+        Message.objects.filter(
+            conversation=payer_pilot,
+            kind=Message.Kind.PILOT,
+            payload__event="share_paid",
+        ).count()
+        == 0
+    )
 
-    monkeypatch.setattr(notify_mod, "post_pilot_message", real_post_pilot)
+    monkeypatch.setattr(notify_mod, "post_pilot_card", real_post_pilot)
     second = _post_signed_webhook(client, body=body, event_id="evt_retry_1")
     assert second.status_code == 200
 
@@ -518,7 +555,14 @@ def test_payment_link_paid_retries_unfinished_work_on_duplicate_delivery(client,
     assert share_k.status == ExpenseShare.Status.PAID
     assert share_k.paid_via == ExpenseShare.PaidVia.RAZORPAY
     assert ActivityLog.objects.filter(group=group, action="share_paid").count() == 1
-    assert Message.objects.filter(group=group, recipient=aman, kind=Message.Kind.PILOT).count() == 1
+    assert (
+        Message.objects.filter(
+            conversation=payer_pilot,
+            kind=Message.Kind.PILOT,
+            payload__event="share_paid",
+        ).count()
+        == 1
+    )
 
 
 @override_settings(RAZORPAY_WEBHOOK_SECRET=WEBHOOK_SECRET, PUBLIC_BASE_URL="https://splitpilot.test")
@@ -591,7 +635,15 @@ def test_payment_link_paid_rejects_mismatched_or_invalid_payloads(client, case):
     assert share_k.paid_via == ""
     assert share_k.paid_at is None
     assert ActivityLog.objects.filter(group=group, action="share_paid").count() == 0
-    assert Message.objects.filter(group=group, recipient=aman, kind=Message.Kind.PILOT).count() == 0
+    payer_pilot = get_or_create_pilot_conversation(user=aman.user)
+    assert (
+        Message.objects.filter(
+            conversation=payer_pilot,
+            kind=Message.Kind.PILOT,
+            payload__event="share_paid",
+        ).count()
+        == 0
+    )
 
 
 @override_settings(RAZORPAY_WEBHOOK_SECRET=WEBHOOK_SECRET, PUBLIC_BASE_URL="https://splitpilot.test")
@@ -644,7 +696,15 @@ def test_payment_link_paid_rejects_blocked_domain_states(client, block_reason):
         assert share_k.status != ExpenseShare.Status.PAID
         assert share_k.paid_via == ""
         assert ActivityLog.objects.filter(group=group, action="share_paid").count() == 0
-    assert Message.objects.filter(group=group, recipient=aman, kind=Message.Kind.PILOT).count() == 0
+    payer_pilot = get_or_create_pilot_conversation(user=aman.user)
+    assert (
+        Message.objects.filter(
+            conversation=payer_pilot,
+            kind=Message.Kind.PILOT,
+            payload__event="share_paid",
+        ).count()
+        == 0
+    )
 
 
 @pytest.mark.django_db(transaction=True)
@@ -697,4 +757,12 @@ def test_concurrent_webhook_and_server_fetch_produce_single_settlement(settings)
     assert share_k.status == ExpenseShare.Status.PAID
     assert share_k.paid_via == ExpenseShare.PaidVia.RAZORPAY
     assert ActivityLog.objects.filter(group=group, action="share_paid").count() == 1
-    assert Message.objects.filter(group=group, recipient=aman, kind=Message.Kind.PILOT).count() == 1
+    payer_pilot = get_or_create_pilot_conversation(user=aman.user)
+    assert (
+        Message.objects.filter(
+            conversation=payer_pilot,
+            kind=Message.Kind.PILOT,
+            payload__event="share_paid",
+        ).count()
+        == 1
+    )

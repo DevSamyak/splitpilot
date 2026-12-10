@@ -12,7 +12,7 @@ from .services import register_user
 
 def home(request):
     if request.user.is_authenticated:
-        return redirect("chat:group_list")
+        return redirect("chat:chat_list")
     return render(request, "home.html")
 
 
@@ -21,7 +21,7 @@ class SignupView(RedirectURLMixin, FormView):
     template_name = "accounts/signup.html"
     extra_context = {"heading": "Sign up"}
     form_class = SignupForm
-    next_page = reverse_lazy("chat:group_list")
+    next_page = reverse_lazy("chat:chat_list")
 
     def get_context_data(self, **kwargs):
         return super().get_context_data(next=self.get_redirect_url(), **kwargs)

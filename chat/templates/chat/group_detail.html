@@ -11,7 +11,8 @@
   {% include "chat/_message_list.html" %}
 </section>
 
-{% include "chat/_composer.html" %}
+{% url 'chat:messages' group.pk as group_send_url %}
+{% include "chat/_composer.html" with post_url=group_send_url placeholder_name=group.name %}
 {% include "chat/_members_dialog.html" %}
 
 <script>

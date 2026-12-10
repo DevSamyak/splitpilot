@@ -499,7 +499,8 @@ def mark_share_paid(
             details={"expense_id": locked_expense.pk, "title": locked_expense.title},
         )
 
-    if via == ExpenseShare.PaidVia.RAZORPAY:
+    if via in {ExpenseShare.PaidVia.RAZORPAY, ExpenseShare.PaidVia.SCREENSHOT}:
+        locked_share.expense = locked_expense
         notify_share_paid(share=locked_share)
 
     return locked_share

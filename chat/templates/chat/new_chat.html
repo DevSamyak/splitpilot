@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% block title %}New chat · SplitPilot{% endblock %}
+{% block main_layout %}mx-auto max-w-3xl px-4 py-8 sm:px-6 sm:py-10{% endblock %}
+{% block content %}
+<div class="flex flex-wrap items-center justify-between gap-3">
+  <div>
+    <a class="inline-flex items-center gap-1 text-xs font-medium text-teal-800 hover:text-teal-900"
+       href="{% url 'chat:chat_list' %}">
+      <span aria-hidden="true">←</span>
+      <span>All chats</span>
+    </a>
+    <h1 class="mt-1 text-2xl font-semibold tracking-tight text-stone-900 sm:text-3xl">People</h1>
+    <p class="mt-1 text-sm text-stone-600">Anyone who shares a group with you appears here.</p>
+  </div>
+  <a class="btn btn-sm border-stone-300 bg-white text-stone-800 hover:bg-stone-100"
+     href="{% url 'chat:my_chat_link' %}">Share my chat link</a>
+</div>
+
+<ul class="mt-6 divide-y divide-stone-200 rounded-xl border border-stone-200 bg-white shadow-2xs">
+  {% for person in people %}
+    <li class="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5">
+      <div class="min-w-0">
+        <strong class="block truncate text-base font-semibold text-stone-900">
+          {% if person.user.first_name %}{{ person.user.first_name }}{% else %}{{ person.user.username }}{% endif %}
+        </strong>
+        <p class="mt-0.5 text-xs text-stone-600">
+          Shared groups: {{ person.shared_groups|join:", " }}
+        </p>
+      </div>
+      <form method="post" action="{% url 'chat:new_chat' %}">
+        {% csrf_token %}
+        <input type="hidden" name="user_id" value="{{ person.user.pk }}">
+        <button type="submit" class="btn btn-sm border-0 bg-teal-800 text-white hover:bg-teal-900">
+          {% if person.existing_conversation_id %}Open chat{% else %}Message{% endif %}
+        </button>
+      </form>
+    </li>
+  {% empty %}
+    <li class="p-6 text-center text-sm text-stone-600">
+      No groupmates yet. Join or create a group, or share <a href="{% url 'chat:my_chat_link' %}" class="font-medium text-teal-800 underline">your personal chat link</a>.
+    </li>
+  {% endfor %}
+</ul>
+{% endblock %}

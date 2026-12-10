@@ -8,12 +8,23 @@
     </div>
     <ul class="my-4 divide-y divide-stone-200">
       {% for person in members %}
-        <li class="flex items-center gap-3 py-2.5">
-          <span aria-hidden="true"
-                class="grid size-8 shrink-0 place-items-center rounded-full {% if person.pk == member.pk %}bg-teal-800 text-white{% else %}bg-stone-100 text-stone-800{% endif %} text-sm font-semibold">
-            {{ person.display_name|slice:":1"|upper }}
-          </span>
-          <span class="break-all text-sm font-medium text-stone-900">{{ person.display_name }}{% if person.pk == member.pk %} (you){% endif %}</span>
+        <li class="flex items-center justify-between gap-3 py-2.5">
+          <div class="flex min-w-0 items-center gap-3">
+            <span aria-hidden="true"
+                  class="grid size-8 shrink-0 place-items-center rounded-full {% if person.pk == member.pk %}bg-teal-800 text-white{% else %}bg-stone-100 text-stone-800{% endif %} text-sm font-semibold">
+              {{ person.display_name|slice:":1"|upper }}
+            </span>
+            <span class="break-all text-sm font-medium text-stone-900">{{ person.display_name }}{% if person.pk == member.pk %} (you){% endif %}</span>
+          </div>
+          {% if person.user_id != request.user.pk %}
+            <form method="post" action="{% url 'chat:new_chat' %}">
+              {% csrf_token %}
+              <input type="hidden" name="user_id" value="{{ person.user_id }}">
+              <button type="submit" class="btn btn-xs border-stone-300 bg-white text-stone-800 hover:bg-stone-100">
+                Message
+              </button>
+            </form>
+          {% endif %}
         </li>
       {% endfor %}
     </ul>

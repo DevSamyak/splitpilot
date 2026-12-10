@@ -46,7 +46,6 @@ class Membership(models.Model):
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
     display_name = models.CharField(max_length=30)
     upi_id = models.CharField(max_length=100, blank=True)
-    pilot_last_seen_id = models.PositiveBigIntegerField(default=0)
 
     class Meta:
         constraints = [
@@ -172,14 +171,6 @@ class Message(models.Model):
     )
     dedupe_key = models.CharField(max_length=128, blank=True, default="")
     group = models.ForeignKey(Group, null=True, blank=True, on_delete=models.CASCADE)
-    author = models.ForeignKey(Membership, null=True, blank=True, on_delete=models.PROTECT)
-    recipient = models.ForeignKey(
-        Membership,
-        null=True,
-        blank=True,
-        on_delete=models.CASCADE,
-        related_name="pilot_messages",
-    )
     kind = models.CharField(max_length=20, choices=Kind, default=Kind.TEXT)
     payload = models.JSONField(default=dict, blank=True)
     attachment = models.ImageField(upload_to=pilot_attachment_upload_to, null=True, blank=True)
@@ -190,7 +181,6 @@ class Message(models.Model):
         indexes = [
             models.Index(fields=["conversation", "id"], name="chat_message_conv_id_idx"),
             models.Index(fields=["group", "id"], name="chat_message_group_id_idx"),
-            models.Index(fields=["group", "recipient", "id"], name="chat_msg_recip_id_idx"),
         ]
         constraints = [
             models.CheckConstraint(condition=models.Q(text__regex=r"[^[:space:]]"), name="chat_message_has_text"),
@@ -233,7 +223,3 @@ class Message(models.Model):
                 raise ValidationError("Group conversations only allow human text messages.")
             if self.kind == self.Kind.PROOF and self.conversation.kind != Conversation.Kind.DIRECT:
                 raise ValidationError("Proof messages are allowed only in direct conversations.")
-        if self.author_id and self.group_id and self.author.group_id != self.group_id:
-            raise ValidationError({"author": "Message author must belong to this group."})
-        if self.recipient_id and self.group_id and self.recipient.group_id != self.group_id:
-            raise ValidationError({"recipient": "Message recipient must belong to this group."})

@@ -1,14 +1,17 @@
+from datetime import timedelta
 import re
 
 from django.db import transaction
 from django.db.models import Value
 from django.db.models.functions import Lower
+from django.utils import timezone
 
 from accounts.models import User
 from .models import ActivityLog, Conversation, ConversationMember, Group, Membership, Message
 from .uploads import validate_image_upload
 
 MAX_GROUP_MEMBERS = 12
+DIRECT_CHAT_HOURLY_LIMIT = 10
 
 
 class GroupFull(ValueError):
@@ -20,6 +23,18 @@ class DisplayNameTaken(ValueError):
 
 
 class InvalidConversation(ValueError):
+    pass
+
+
+class OwnConnectToken(ValueError):
+    pass
+
+
+class DirectChatRateLimit(ValueError):
+    pass
+
+
+class NoSharedGroup(ValueError):
     pass
 
 
@@ -82,6 +97,84 @@ def get_or_create_direct_conversation(*, user_a: User, user_b: User) -> Conversa
             cm.full_clean()
             cm.save()
     return conv
+
+
+@transaction.atomic
+def open_direct_chat_via_token(
+    *,
+    actor: User,
+    target: User,
+    max_new_per_hour: int = DIRECT_CHAT_HOURLY_LIMIT,
+) -> tuple[Conversation, bool]:
+    """Open or create a direct conversation via a user's personal link, rate-limiting new creations."""
+    if not actor.pk or not target.pk:
+        raise InvalidConversation("Direct conversation users must exist.")
+    if actor.pk == target.pk:
+        raise OwnConnectToken("That's your own chat link.")
+
+    low_user, high_user = (actor, target) if actor.pk < target.pk else (target, actor)
+    direct_key = f"{low_user.pk}:{high_user.pk}"
+
+    locked_ids = list(
+        User.objects.select_for_update()
+        .filter(pk__in=[low_user.pk, high_user.pk])
+        .order_by("pk")
+        .values_list("pk", flat=True)
+    )
+    if len(locked_ids) != 2:
+        raise InvalidConversation("Both users must exist.")
+
+    existing = (
+        Conversation.objects.select_for_update()
+        .filter(kind=Conversation.Kind.DIRECT, direct_key=direct_key)
+        .first()
+    )
+    if existing is not None:
+        for uid in (low_user.pk, high_user.pk):
+            if not existing.members.filter(user_id=uid).exists():
+                cm = ConversationMember(conversation=existing, user_id=uid)
+                cm.full_clean()
+                cm.save()
+        return existing, False
+
+    window_start = timezone.now() - timedelta(hours=1)
+    recent_new_count = (
+        Conversation.objects.filter(
+            kind=Conversation.Kind.DIRECT,
+            members__user_id=actor.pk,
+            created_at__gte=window_start,
+        )
+        .distinct()
+        .count()
+    )
+    if recent_new_count >= max_new_per_hour:
+        raise DirectChatRateLimit("You've started several new chats recently. Please try again shortly.")
+
+    conv = Conversation(kind=Conversation.Kind.DIRECT, group=None, direct_key=direct_key)
+    conv.full_clean()
+    conv.save()
+    for uid in (low_user.pk, high_user.pk):
+        cm = ConversationMember(conversation=conv, user_id=uid)
+        cm.full_clean()
+        cm.save()
+    return conv, True
+
+
+@transaction.atomic
+def open_direct_chat_with_groupmate(*, actor: User, target_user_id: int) -> Conversation:
+    """Lazily open a direct chat with another user who shares at least one group with `actor`."""
+    if not actor.pk or actor.pk == target_user_id:
+        raise InvalidConversation("Choose another person to message.")
+    shares_group = Membership.objects.filter(
+        user_id=actor.pk,
+        group__memberships__user_id=target_user_id,
+    ).exists()
+    if not shares_group:
+        raise NoSharedGroup("You can only start a chat here with someone who shares a group with you.")
+    target = User.objects.filter(pk=target_user_id).first()
+    if target is None:
+        raise NoSharedGroup("Person not found.")
+    return get_or_create_direct_conversation(user_a=actor, user_b=target)
 
 
 @transaction.atomic
@@ -217,19 +310,13 @@ def post_conversation_message(
             return existing
 
     attachment_file = validate_image_upload(attachment).content_file if attachment is not None else None
-    author_member = None
-    group_id = None
-    if locked_conv.kind == Conversation.Kind.GROUP and locked_conv.group_id:
-        group_id = locked_conv.group_id
-        author_member = Membership.objects.filter(group_id=group_id, user=sender).first()
+    group_id = locked_conv.group_id if locked_conv.kind == Conversation.Kind.GROUP else None
 
     message = Message(
         conversation=locked_conv,
         sender=sender,
         dedupe_key=cleaned_key,
         group_id=group_id,
-        author=author_member,
-        recipient=None,
         kind=kind,
         payload=dict(payload or {}),
         attachment=attachment_file,
@@ -276,8 +363,6 @@ def post_pilot_card(
         sender=None,
         dedupe_key=cleaned_key,
         group=None,
-        author=None,
-        recipient=None,
         kind=kind,
         payload=dict(payload or {}),
         attachment=attachment_file,
@@ -317,104 +402,3 @@ def post_message(*, group: Group, author: Membership, text: str) -> Message:
     if conv is None:
         conv = create_group_conversation(group=group)
     return post_conversation_message(conversation=conv, sender=author.user, text=text)
-
-
-def _resolve_legacy_pilot_conversation(
-    *,
-    group: Group,
-    recipient: Membership,
-    kind: str,
-    payload: dict,
-) -> Conversation:
-    """Route temporary Phase 5A Pilot inbox writes to direct or pilot conversations."""
-    from django.apps import apps
-
-    if kind in {Message.Kind.PAYMENT_REQUEST, Message.Kind.REMINDER, Message.Kind.PROOF_RESULT}:
-        share_id = payload.get("share_id")
-        if isinstance(share_id, int) and not isinstance(share_id, bool):
-            ExpenseShare = apps.get_model("expenses", "ExpenseShare")
-            share = (
-                ExpenseShare.objects.filter(pk=share_id, expense__group_id=group.pk, member_id=recipient.pk)
-                .select_related("expense__payer__user")
-                .first()
-            )
-            if share is not None and share.expense.payer.user_id != recipient.user_id:
-                return get_or_create_direct_conversation(
-                    user_a=share.expense.payer.user,
-                    user_b=recipient.user,
-                )
-        expense_id = payload.get("expense_id")
-        if isinstance(expense_id, int) and not isinstance(expense_id, bool):
-            Expense = apps.get_model("expenses", "Expense")
-            expense = (
-                Expense.objects.filter(pk=expense_id, group_id=group.pk)
-                .select_related("payer__user")
-                .first()
-            )
-            if expense is not None and expense.payer.user_id != recipient.user_id:
-                return get_or_create_direct_conversation(
-                    user_a=expense.payer.user,
-                    user_b=recipient.user,
-                )
-    return get_or_create_pilot_conversation(user=recipient.user)
-
-
-@transaction.atomic
-def post_pilot_message(
-    *,
-    group: Group,
-    recipient: Membership,
-    kind: str = Message.Kind.PILOT,
-    text: str,
-    payload: dict | None = None,
-    attachment=None,
-) -> Message:
-    """Temporary Phase 5A compatibility writer for the Pilot inbox over Conversations."""
-    cleaned_text = _clean_message_text(text)
-    if recipient.group_id != group.pk:
-        raise InvalidMessage("The recipient must belong to this group.")
-    if kind not in Message.PILOT_KINDS:
-        raise InvalidMessage("Unsupported Pilot message kind.")
-    if payload is not None and not isinstance(payload, dict):
-        raise InvalidMessage("Message payload must be a mapping.")
-
-    payload_dict = dict(payload or {})
-    conv = _resolve_legacy_pilot_conversation(
-        group=group,
-        recipient=recipient,
-        kind=kind,
-        payload=payload_dict,
-    )
-    attachment_file = validate_image_upload(attachment).content_file if attachment is not None else None
-
-    locked_conv = Conversation.objects.select_for_update().get(pk=conv.pk)
-    message = Message(
-        conversation=locked_conv,
-        sender=None,
-        dedupe_key="",
-        group=group,
-        author=None,
-        recipient=recipient,
-        kind=kind,
-        text=cleaned_text,
-        payload=payload_dict,
-        attachment=attachment_file,
-    )
-    message.full_clean()
-    message.save()
-    return message
-
-
-@transaction.atomic
-def mark_pilot_inbox_seen(*, member: Membership, up_to_id: int | None = None) -> int:
-    """Advance member.pilot_last_seen_id monotonically up to seen inbox messages."""
-    locked = Membership.objects.select_for_update().only("pk", "group_id", "pilot_last_seen_id").get(pk=member.pk)
-    qs = Message.objects.filter(group_id=locked.group_id, recipient=locked)
-    if up_to_id is not None:
-        qs = qs.filter(pk__lte=max(0, int(up_to_id)))
-    latest_id = qs.order_by("-pk").values_list("pk", flat=True).first() or 0
-    if latest_id > locked.pilot_last_seen_id:
-        locked.pilot_last_seen_id = latest_id
-        locked.full_clean()
-        locked.save(update_fields=["pilot_last_seen_id"])
-    return locked.pilot_last_seen_id

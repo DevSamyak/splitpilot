@@ -14,8 +14,8 @@ from PIL import Image
 from razorpay.errors import GatewayError
 
 from accounts.models import User
-from chat.models import ActivityLog, Message
-from chat.services import create_group, join_group
+from chat.models import ActivityLog, Conversation, Message
+from chat.services import create_group, get_or_create_direct_conversation, get_or_create_pilot_conversation, join_group
 from expenses import clock
 from expenses.models import Expense, ExpenseShare
 from expenses.services import (
@@ -252,7 +252,8 @@ def test_real_group_never_creates_link_or_renders_razorpay_buttons(client, setti
     assert rec.create_calls == []
     assert rec.fetch_calls == []
 
-    inbox = client.get(reverse("chat:pilot_inbox", args=[real_group.pk]), secure=True)
+    dm = get_or_create_direct_conversation(user_a=aman_u, user_b=kabir_u)
+    inbox = client.get(reverse("chat:chat_detail", args=[dm.pk]), secure=True)
     dash = client.get(reverse("expenses:dashboard", args=[real_group.pk]), secure=True)
     partial = client.get(reverse("expenses:dashboard_partial", args=[real_group.pk]), secure=True)
     for page in (inbox, dash, partial):
@@ -272,9 +273,10 @@ def test_payment_request_card_and_share_pay_razorpay_view(client, demo_scenario,
     )
     settings.PAYMENT_PROVIDER_FACTORY = lambda: provider
 
-    # Debtor sees active Razorpay button and Test Mode label on Pilot payment_request card.
+    # Debtor sees active Razorpay button and Test Mode label on direct-chat payment_request card.
     client.force_login(s["kabir_u"])
-    inbox = client.get(reverse("chat:pilot_inbox", args=[group.pk]), secure=True)
+    dm = get_or_create_direct_conversation(user_a=s["aman_u"], user_b=s["kabir_u"])
+    inbox = client.get(reverse("chat:chat_detail", args=[dm.pk]), secure=True)
     assert inbox.status_code == 200
     pay_url = reverse("share_pay_razorpay", args=[group.pk, share_k.pk])
     assert f'action="{pay_url}"' in inbox.text
@@ -448,7 +450,15 @@ def test_return_and_check_payment_verify_server_side_and_ignore_forged_query_par
     share_k.refresh_from_db()
     assert share_k.status == ExpenseShare.Status.PENDING
     assert share_k.paid_via == ""
-    assert Message.objects.filter(group=group, recipient=s["aman"], kind=Message.Kind.PILOT).count() == 0
+    payer_pilot = get_or_create_pilot_conversation(user=s["aman_u"])
+    assert (
+        Message.objects.filter(
+            conversation=payer_pilot,
+            kind=Message.Kind.PILOT,
+            payload__event="share_paid",
+        ).count()
+        == 0
+    )
 
     # Check payment when still unpaid leaves share pending and balances unchanged.
     check_unpaid = client.post(check_url, secure=True)
@@ -482,16 +492,30 @@ def test_return_and_check_payment_verify_server_side_and_ignore_forged_query_par
     assert share_k.status == ExpenseShare.Status.PAID
     assert share_k.paid_via == ExpenseShare.PaidVia.RAZORPAY
     assert ActivityLog.objects.filter(group=group, action="share_paid").count() == 1
-    notices = list(Message.objects.filter(group=group, recipient=s["aman"], kind=Message.Kind.PILOT))
+    payer_pilot = get_or_create_pilot_conversation(user=s["aman_u"])
+    notices = list(
+        Message.objects.filter(
+            conversation=payer_pilot,
+            kind=Message.Kind.PILOT,
+            payload__event="share_paid",
+        )
+    )
     assert len(notices) == 1
     assert "Kabir paid ₹167 via Razorpay" in notices[0].text
-    assert Message.objects.filter(group=group, recipient__isnull=True).count() == 0
+    assert Message.objects.filter(conversation__kind=Conversation.Kind.GROUP, conversation__group=group).count() == 0
 
     # Payer clicking Check payment on already-paid share is allowed and idempotent (no duplicate notice).
     client.force_login(s["aman_u"])
     payer_check = client.post(check_url, secure=True)
     assert payer_check.status_code == 302
-    assert Message.objects.filter(group=group, recipient=s["aman"], kind=Message.Kind.PILOT).count() == 1
+    assert (
+        Message.objects.filter(
+            conversation=payer_pilot,
+            kind=Message.Kind.PILOT,
+            payload__event="share_paid",
+        ).count()
+        == 1
+    )
 
 
 def test_dashboard_htmx_polling_updates_across_members_after_payment(client, demo_scenario, settings):

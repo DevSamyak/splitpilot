@@ -188,7 +188,7 @@ def test_request_payment_form_happy_path_and_overdue_dashboard(client, scenario,
     assert list(expense.shares.order_by("pk").values_list("amount_paise", flat=True)) == [16_667, 16_667]
     assert ActivityLog.objects.filter(group=group, action="expense_created").exists()
     # Clean group chat rule: zero group-stream messages created.
-    assert not Message.objects.filter(group=group, recipient__isnull=True).exists()
+    assert not Message.objects.filter(conversation__group=group).exists()
 
     # Before 18:00 IST on same day -> Pending.
     monkeypatch.setattr(clock.timezone, "now", lambda: ist_dt(2026, 12, 10, 17, 59))

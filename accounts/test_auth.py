@@ -18,15 +18,15 @@ def signup_data():
 
 
 def test_signup_starts_session_and_logout_requires_post(client, signup_data):
-    assert client.post("/signup/", signup_data, secure=True).url == "/groups/"
+    assert client.post("/signup/", signup_data, secure=True).url == "/chats/"
     user = User.objects.get(username="ira")
     assert user.first_name == "Ira"
     assert user.check_password(signup_data["password1"])
-    assert client.get("/", secure=True).url == "/groups/"
-    assert "Ira" in client.get("/groups/", secure=True).text
+    assert client.get("/", secure=True).url == "/chats/"
+    assert "Ira" in client.get("/chats/", secure=True).text
     assert client.get("/logout/", secure=True).status_code == 405
     assert client.post("/logout/", secure=True).url == "/"
-    assert client.get("/groups/", secure=True).url == "/login/?next=/groups/"
+    assert client.get("/chats/", secure=True).url == "/login/?next=/chats/"
 
 
 @pytest.mark.parametrize("changes,field", [
@@ -62,8 +62,8 @@ def test_invite_survives_switching_forms_and_validation(client, signup_data):
 
 @pytest.mark.parametrize("page", ["signup", "login"])
 @pytest.mark.parametrize("destination,expected", [
-    ("https://outside.example/", "/groups/"),
-    ("//outside.example/", "/groups/"),
+    ("https://outside.example/", "/chats/"),
+    ("//outside.example/", "/chats/"),
     ("/join/sample/", "/join/sample/"),
 ])
 def test_redirect_destination(client, signup_data, page, destination, expected):

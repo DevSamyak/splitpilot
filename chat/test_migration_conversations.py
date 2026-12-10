@@ -6,7 +6,7 @@ from django.db.migrations.executor import MigrationExecutor
 import pytest
 
 from chat.models import Conversation, ConversationMember, Group, Membership, Message
-from chat.selectors import group_messages, pilot_inbox, pilot_unread_count
+from chat.selectors import group_messages, unread_count
 
 IST = ZoneInfo("Asia/Kolkata")
 
@@ -230,12 +230,9 @@ def test_migration_0005_backfills_legacy_groups_messages_and_cursors():
         assert pilot_kabir_cm.last_read_message_id == ids["h_flat"][0]
         assert pilot_riya_cm.last_read_message_id == 0
 
-        # Compatibility Pilot inbox selectors still return expected per-group content & unread count.
-        aman_goa_member = Membership.objects.get(group=goa_obj, user_id=ids["aman_u"])
-        kabir_goa_member = Membership.objects.get(group=goa_obj, user_id=ids["kabir_u"])
-        assert [m.pk for m in pilot_inbox(aman_goa_member)] == [ids["payer_card"], ids["payer_paid"]]
-        assert pilot_unread_count(aman_goa_member) == 1
-        assert [m.pk for m in pilot_inbox(kabir_goa_member)] == [ids["req_kabir"], ids["proof_kabir"]]
+        # New conversation selectors report accurate unread count for Pilot.
+        assert unread_count(pilot_aman_cm.conversation, pilot_aman_cm.user) == 0
+        assert unread_count(pilot_riya_cm.conversation, pilot_riya_cm.user) == 2
     finally:
         executor.loader.build_graph()
         executor.migrate(executor.loader.graph.leaf_nodes())

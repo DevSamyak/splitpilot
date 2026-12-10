@@ -1,10 +1,12 @@
 from dataclasses import dataclass
 import uuid
 
-from django.db.models import Prefetch, QuerySet
+from django.db.models import Prefetch, Q, QuerySet
 from django.shortcuts import get_object_or_404
+from django.urls import reverse
 
-from chat.models import Group, Membership, Message
+from accounts.models import User
+from chat.models import Conversation, Group, Membership, Message
 from .clock import now as group_now
 from .models import Expense, ExpenseDraft, ExpenseShare
 
@@ -55,21 +57,48 @@ class DraftPreviewView:
 
 
 @dataclass(frozen=True)
-class PilotPaymentRequestCard:
+class DirectPaymentCard:
     share: ExpenseShare
     expense: Expense
+    is_payer: bool
+    is_debtor: bool
     is_overdue: bool
     display_status: str
     display_label: str
     has_qr: bool
+    qr_url: str
     can_pay: bool
+    can_check_payment: bool
 
 
 @dataclass(frozen=True)
-class PilotExpenseCard:
+class DirectProofResultCard:
+    share: ExpenseShare
     expense: Expense
-    share_rows: list[ShareRowView]
-    has_qr: bool
+    outcome: str
+    is_payer: bool
+    is_debtor: bool
+    display_label: str
+
+
+@dataclass(frozen=True)
+class PilotOpenRequestSummary:
+    expense: Expense
+    collected_paise: int
+    collectable_paise: int
+    paid_count: int
+    active_count: int
+    progress_percent: int
+    has_overdue: bool
+
+
+@dataclass(frozen=True)
+class PilotSummary:
+    owed_to_you_paise: int
+    owed_to_you_count: int
+    you_owe_paise: int
+    you_owe_count: int
+    open_requests: list[PilotOpenRequestSummary]
 
 
 def image_field_exists(image_field) -> bool:
@@ -223,106 +252,189 @@ def build_dashboard_summary(group: Group, viewer: Membership) -> DashboardSummar
     )
 
 
-def build_pilot_message_context(
-    member: Membership,
+def attach_conversation_cards(
+    *,
+    viewer: User,
+    conversation: Conversation,
     messages: list[Message],
-) -> dict[str, dict[int, object]]:
-    """Resolve live ExpenseShare and Expense views for Pilot inbox cards without trusting payload state."""
+) -> list[Message]:
+    """Resolve viewer-relative cards from live persisted ExpenseShare rows without trusting payload state."""
     share_ids: list[int] = []
-    payer_expense_ids: list[int] = []
-
     for msg in messages:
-        if msg.recipient_id != member.pk:
-            continue
         payload = msg.payload if isinstance(msg.payload, dict) else {}
-        if msg.kind in {Message.Kind.PAYMENT_REQUEST, Message.Kind.REMINDER}:
+        if msg.kind in {
+            Message.Kind.PAYMENT_REQUEST,
+            Message.Kind.REMINDER,
+            Message.Kind.PROOF_RESULT,
+        }:
             share_id = payload.get("share_id")
-            if isinstance(share_id, int):
+            if isinstance(share_id, int) and not isinstance(share_id, bool):
                 share_ids.append(share_id)
-        elif msg.kind == Message.Kind.EXPENSE_CARD:
-            expense_id = payload.get("expense_id")
-            if isinstance(expense_id, int):
-                payer_expense_ids.append(expense_id)
 
-    shares_by_id = {
-        s.pk: s
-        for s in ExpenseShare.objects.filter(
-            pk__in=share_ids,
-            member=member,
-            expense__group_id=member.group_id,
-        ).select_related("expense", "expense__payer", "member")
-    } if share_ids else {}
+    shares_by_id = (
+        {
+            s.pk: s
+            for s in ExpenseShare.objects.filter(pk__in=share_ids)
+            .filter(Q(member__user=viewer) | Q(expense__payer__user=viewer))
+            .select_related(
+                "expense",
+                "expense__group",
+                "expense__payer",
+                "expense__payer__user",
+                "member",
+                "member__user",
+            )
+        }
+        if share_ids
+        else {}
+    )
 
-    expenses_by_id = {
-        e.pk: e
-        for e in Expense.objects.filter(
-            pk__in=payer_expense_ids,
-            payer=member,
-            group_id=member.group_id,
-        )
-        .select_related("payer")
-        .prefetch_related(
-            Prefetch("shares", queryset=ExpenseShare.objects.select_related("member").order_by("pk"))
-        )
-    } if payer_expense_ids else {}
+    now_by_group: dict[int, object] = {}
 
-    current_now = group_now(member.group)
-    payment_cards: dict[int, PilotPaymentRequestCard] = {}
-    expense_cards: dict[int, PilotExpenseCard] = {}
+    def _now_for_group(group: Group):
+        if group.pk not in now_by_group:
+            now_by_group[group.pk] = group_now(group)
+        return now_by_group[group.pk]
 
     for msg in messages:
-        if msg.recipient_id != member.pk:
-            continue
+        msg.payment_card = None
+        msg.proof_result_card = None
         payload = msg.payload if isinstance(msg.payload, dict) else {}
+        share_id = payload.get("share_id")
+        if not isinstance(share_id, int) or isinstance(share_id, bool):
+            continue
+        share = shares_by_id.get(share_id)
+        if share is None:
+            continue
+
+        is_debtor = share.member.user_id == viewer.pk
+        is_payer = share.expense.payer.user_id == viewer.pk
+
         if msg.kind in {Message.Kind.PAYMENT_REQUEST, Message.Kind.REMINDER}:
-            share_id = payload.get("share_id")
-            share = shares_by_id.get(share_id) if isinstance(share_id, int) else None
-            if share is None:
-                continue
+            current_now = _now_for_group(share.expense.group)
             overdue, display_status, display_label = _share_status_presentation(share, current_now)
             can_pay = (
-                share.expense.status == Expense.Status.OPEN
+                is_debtor
+                and share.expense.status == Expense.Status.OPEN
                 and share.status == ExpenseShare.Status.PENDING
             )
-            payment_cards[msg.pk] = PilotPaymentRequestCard(
+            can_check = (
+                (is_debtor or is_payer)
+                and share.expense.group.payment_mode == Group.PaymentMode.DEMO
+                and share.expense.status == Expense.Status.OPEN
+                and share.status in {ExpenseShare.Status.PENDING, ExpenseShare.Status.AWAITING_REVIEW}
+                and bool(share.razorpay_link_id)
+            )
+            has_msg_qr = image_field_exists(msg.attachment)
+            has_expense_qr = image_field_exists(share.expense.qr_image)
+            qr_url = ""
+            if has_msg_qr:
+                qr_url = reverse("chat:chat_attachment", args=[conversation.pk, msg.pk])
+            elif has_expense_qr:
+                qr_url = reverse("expenses:expense_qr", args=[share.expense.group_id, share.expense_id])
+
+            msg.payment_card = DirectPaymentCard(
                 share=share,
                 expense=share.expense,
+                is_payer=is_payer,
+                is_debtor=is_debtor,
                 is_overdue=overdue,
                 display_status=display_status,
                 display_label=display_label,
-                has_qr=image_field_exists(share.expense.qr_image),
+                has_qr=has_msg_qr or has_expense_qr,
+                qr_url=qr_url,
                 can_pay=can_pay,
+                can_check_payment=can_check,
             )
-        elif msg.kind == Message.Kind.EXPENSE_CARD:
-            expense_id = payload.get("expense_id")
-            expense = expenses_by_id.get(expense_id) if isinstance(expense_id, int) else None
-            if expense is None:
-                continue
-            rows = []
-            for share in expense.shares.all():
-                overdue, display_status, display_label = _share_status_presentation(share, current_now)
-                rows.append(
-                    ShareRowView(
-                        share=share,
-                        is_overdue=overdue,
-                        display_status=display_status,
-                        display_label=display_label,
-                        is_mine=False,
-                    )
-                )
-            expense_cards[msg.pk] = PilotExpenseCard(
-                expense=expense,
-                share_rows=rows,
-                has_qr=image_field_exists(expense.qr_image),
+        elif msg.kind == Message.Kind.PROOF_RESULT:
+            outcome = "razorpay" if share.paid_via == ExpenseShare.PaidVia.RAZORPAY else str(
+                payload.get("outcome") or "confirmed"
             )
-
-    return {"payment_cards": payment_cards, "expense_cards": expense_cards}
-
-
-def attach_pilot_cards(member: Membership, messages: list[Message]) -> list[Message]:
-    """Attach live DB card view models onto Pilot inbox Message objects for template rendering."""
-    cards = build_pilot_message_context(member, messages)
-    for msg in messages:
-        msg.payment_card = cards["payment_cards"].get(msg.pk)
-        msg.expense_card = cards["expense_cards"].get(msg.pk)
+            msg.proof_result_card = DirectProofResultCard(
+                share=share,
+                expense=share.expense,
+                outcome=outcome,
+                is_payer=is_payer,
+                is_debtor=is_debtor,
+                display_label=share.get_status_display(),
+            )
     return messages
+
+
+def pilot_summary_for_user(user: User) -> PilotSummary:
+    """Compute cross-group owed/owing totals and open requests directly from persisted shares."""
+    active_statuses = [ExpenseShare.Status.PENDING, ExpenseShare.Status.AWAITING_REVIEW]
+
+    owed_shares = list(
+        ExpenseShare.objects.filter(
+            expense__payer__user=user,
+            expense__status=Expense.Status.OPEN,
+            status__in=active_statuses,
+        ).only("amount_paise")
+    )
+    you_owe_shares = list(
+        ExpenseShare.objects.filter(
+            member__user=user,
+            expense__status=Expense.Status.OPEN,
+            status__in=active_statuses,
+        ).only("amount_paise")
+    )
+
+    open_expenses = list(
+        Expense.objects.filter(
+            payer__user=user,
+            status=Expense.Status.OPEN,
+        )
+        .select_related("group", "payer")
+        .prefetch_related(
+            Prefetch(
+                "shares",
+                queryset=ExpenseShare.objects.select_related("member").order_by("pk"),
+            )
+        )
+        .order_by("-created_at", "-pk")
+    )
+
+    now_by_group: dict[int, object] = {}
+    open_request_cards: list[PilotOpenRequestSummary] = []
+    for expense in open_expenses:
+        if expense.group_id not in now_by_group:
+            now_by_group[expense.group_id] = group_now(expense.group)
+        current_now = now_by_group[expense.group_id]
+
+        collected_paise = 0
+        collectable_paise = 0
+        paid_count = 0
+        active_count = 0
+        has_overdue = False
+
+        for share in expense.shares.all():
+            if share.is_overdue(current_now):
+                has_overdue = True
+            if share.status != ExpenseShare.Status.WAIVED:
+                active_count += 1
+                collectable_paise += share.amount_paise
+            if share.status == ExpenseShare.Status.PAID:
+                paid_count += 1
+                collected_paise += share.amount_paise
+
+        progress_percent = round((collected_paise * 100) / collectable_paise) if collectable_paise else 0
+        open_request_cards.append(
+            PilotOpenRequestSummary(
+                expense=expense,
+                collected_paise=collected_paise,
+                collectable_paise=collectable_paise,
+                paid_count=paid_count,
+                active_count=active_count,
+                progress_percent=progress_percent,
+                has_overdue=has_overdue,
+            )
+        )
+
+    return PilotSummary(
+        owed_to_you_paise=sum(s.amount_paise for s in owed_shares),
+        owed_to_you_count=len(owed_shares),
+        you_owe_paise=sum(s.amount_paise for s in you_owe_shares),
+        you_owe_count=len(you_owe_shares),
+        open_requests=open_request_cards,
+    )

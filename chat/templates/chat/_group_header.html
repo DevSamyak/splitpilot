@@ -1,10 +1,16 @@
 <header class="flex shrink-0 flex-wrap items-center justify-between gap-2.5 border-b border-stone-200 bg-white px-4 py-3">
   <div class="min-w-0">
-    <a class="inline-flex items-center gap-1 text-xs font-medium text-teal-800 transition hover:text-teal-900"
-       href="{% url 'chat:group_list' %}">
-      <span aria-hidden="true">←</span>
-      <span>Your groups</span>
-    </a>
+    <div class="flex flex-wrap items-center gap-3 text-xs font-medium">
+      <a class="inline-flex items-center gap-1 text-teal-800 transition hover:text-teal-900"
+         href="{% url 'chat:chat_list' %}">
+        <span aria-hidden="true">←</span>
+        <span>All chats</span>
+      </a>
+      <a class="text-stone-600 transition hover:text-stone-900"
+         href="{% url 'chat:group_list' %}">
+        Your groups
+      </a>
+    </div>
     <div class="mt-0.5 flex flex-wrap items-center gap-2">
       <h1 class="truncate text-lg font-semibold tracking-tight text-stone-900 sm:text-xl" title="{{ group.name }}">{{ group.name }}</h1>
       <span class="badge badge-sm shrink-0 {% if group.payment_mode == 'demo' %}border-teal-800/20 bg-teal-50 text-teal-900{% else %}border-stone-200 bg-stone-100 text-stone-700{% endif %}">
@@ -28,21 +34,3 @@
     </button>
   </div>
 </header>
-
-<nav aria-label="Group views" class="flex shrink-0 border-b border-stone-200 bg-stone-50/70 px-4">
-  <a href="{% url 'chat:group_detail' group.pk %}"
-     {% if active_tab == 'chat' %}aria-current="page"{% endif %}
-     class="inline-flex items-center gap-2 border-b-2 px-3 py-2.5 text-sm font-medium transition {% if active_tab == 'chat' %}border-teal-800 text-teal-900{% else %}border-transparent text-stone-600 hover:text-stone-900{% endif %}">
-    <span>Group chat</span>
-  </a>
-  <a href="{% url 'chat:pilot_inbox' group.pk %}"
-     {% if active_tab == 'pilot' %}aria-current="page"{% endif %}
-     class="inline-flex items-center gap-2 border-b-2 px-3 py-2.5 text-sm font-medium transition {% if active_tab == 'pilot' %}border-teal-800 text-teal-900{% else %}border-transparent text-stone-600 hover:text-stone-900{% endif %}">
-    <span>Pilot</span>
-    {% if pilot_unread %}
-      <span id="pilot-unread-badge"
-            class="badge badge-xs border-0 bg-teal-800 text-white tabular-nums"
-            aria-label="{{ pilot_unread }} unread Pilot messages">{{ pilot_unread }}</span>
-    {% endif %}
-  </a>
-</nav>

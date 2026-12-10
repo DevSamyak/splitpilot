@@ -1,7 +1,0 @@
-{% for message in pilot_messages %}
-  {% include "chat/_message.html" %}
-{% endfor %}
-{% with last=pilot_messages|last %}
-<div id="pilot-poll" hx-get="{% url 'chat:pilot_messages' group.pk %}?after={{ last.pk|default:0 }}"
-     hx-trigger="every 3s" hx-swap="outerHTML"></div>
-{% endwith %}

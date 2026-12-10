@@ -6,7 +6,14 @@ from django.urls import reverse
 
 from accounts.models import User
 from .models import Conversation, Group, Message
-from .services import InvalidMessage, create_group, join_group, post_message, post_pilot_message
+from .services import (
+    InvalidMessage,
+    create_group,
+    get_or_create_pilot_conversation,
+    join_group,
+    post_message,
+    post_pilot_card,
+)
 
 pytestmark = pytest.mark.django_db
 
@@ -24,7 +31,7 @@ def test_send_and_poll(client, member):
     sent = client.post(url, {"text": "  <script>hello</script>  ", "author": "someone-else"}, secure=True)
     assert sent.status_code == 204 and sent.headers["HX-Trigger"] == "message-sent"
     first = Message.objects.get()
-    assert first.author == member and first.text == "<script>hello</script>"
+    assert first.sender == member.user and first.text == "<script>hello</script>"
     second = post_message(group=member.group, author=member, text="x" * 500)
     poll = client.get(url, {"after": "not-a-number"}, secure=True)
     assert poll.status_code == 200
@@ -63,7 +70,7 @@ def test_group_isolation(client, member):
 def test_initial_history_is_latest_fifty_in_order(client, member):
     conv = Conversation.objects.get(group=member.group)
     rows = Message.objects.bulk_create([
-        Message(conversation=conv, sender=member.user, group=member.group, author=member, text=f"Message {i}")
+        Message(conversation=conv, sender=member.user, group=member.group, text=f"Message {i}")
         for i in range(55)
     ])
     page = client.get(reverse("chat:group_detail", args=[member.group_id]), secure=True)
@@ -74,7 +81,7 @@ def test_initial_history_is_latest_fifty_in_order(client, member):
 def test_db_rejects_blank_message(member):
     conv = Conversation.objects.get(group=member.group)
     with pytest.raises(IntegrityError), transaction.atomic():
-        Message.objects.create(conversation=conv, sender=member.user, group=member.group, author=member, text=" \t")
+        Message.objects.create(conversation=conv, sender=member.user, group=member.group, text=" \t")
 
 
 def test_chat_marks_own_other_and_pilot_messages(client, member):
@@ -82,14 +89,15 @@ def test_chat_marks_own_other_and_pilot_messages(client, member):
     other = join_group(user=other_user, token=member.group.invite_token, display_name="Aman")
     post_message(group=member.group, author=member, text="Hello")
     post_message(group=member.group, author=other, text="Hi there")
-    post_pilot_message(group=member.group, recipient=member, kind=Message.Kind.PILOT, text="Private note")
+    pilot_conv = get_or_create_pilot_conversation(user=member.user)
+    post_pilot_card(conversation=pilot_conv, kind=Message.Kind.PILOT, text="Private note")
 
     page = client.get(reverse("chat:group_detail", args=[member.group_id]), secure=True)
     assert page.text.count('class="chat chat-end"') == 1
     assert page.text.count('class="chat chat-start"') == 1
     assert "Private note" not in page.text
 
-    inbox = client.get(reverse("chat:pilot_inbox", args=[member.group_id]), secure=True)
+    inbox = client.get(reverse("chat:pilot_thread"), secure=True)
     assert 'class="chat chat-start"' in inbox.text
     assert 'badge-sm">Pilot</span>' in inbox.text
     assert "Private note" in inbox.text
@@ -100,8 +108,6 @@ def test_chat_marks_own_other_and_pilot_messages(client, member):
             conversation=group_conv,
             group=member.group,
             sender=None,
-            author=None,
-            recipient=None,
             text="Unaddressed",
         )
 
