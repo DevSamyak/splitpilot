@@ -1,0 +1,267 @@
+{% extends "base.html" %}
+{% block title %}Request payment · {{ group.name }} · SplitPilot{% endblock %}
+{% block main_layout %}mx-auto max-w-2xl px-4 py-8 sm:px-6 sm:py-12{% endblock %}
+{% block content %}
+<section class="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm sm:p-7">
+  <div class="flex flex-wrap items-center justify-between gap-2 text-xs font-medium">
+    <a class="inline-flex items-center gap-1 text-teal-800 transition hover:text-teal-900"
+       href="{% url 'chat:group_detail' group.pk %}">
+      <span aria-hidden="true">←</span>
+      <span>Back to {{ group.name }}</span>
+    </a>
+    <a class="text-stone-700 transition hover:text-stone-900"
+       href="{% url 'expenses:dashboard' group.pk %}">
+      Expenses dashboard →
+    </a>
+  </div>
+
+  <div class="mt-4">
+    <h1 class="text-2xl font-semibold tracking-tight text-stone-900 sm:text-3xl">Request payment</h1>
+    <p class="mt-1 text-sm text-stone-600">
+      Record what you paid and compute everyone’s share. You can cancel an open request later if plans change.
+    </p>
+  </div>
+
+  {% if not has_other_members %}
+    <div class="mt-6 rounded-xl border border-stone-200 bg-stone-50 p-5 text-sm text-stone-700">
+      <p class="font-medium text-stone-900">Invite at least one person before splitting an expense.</p>
+      <p class="mt-1 text-stone-600">Open the group chat and share your invite link from <strong>Members &amp; invite</strong>.</p>
+      <a class="btn btn-sm mt-4 border-0 bg-teal-800 text-white hover:bg-teal-900"
+         href="{% url 'chat:group_detail' group.pk %}">Return to group chat</a>
+    </div>
+  {% else %}
+    <form method="post" enctype="multipart/form-data" class="expense-form mt-6 space-y-5">
+      {% csrf_token %}
+
+      {% if form.non_field_errors %}
+        <div role="alert" class="rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-sm text-red-900">
+          {{ form.non_field_errors }}
+        </div>
+      {% endif %}
+
+      <div>
+        <label class="field-label" for="{{ form.title.id_for_label }}">{{ form.title.label }}</label>
+        {{ form.title }}
+        {% if form.title.errors %}<div role="alert">{{ form.title.errors }}</div>{% endif %}
+      </div>
+
+      <div class="grid gap-4 sm:grid-cols-2">
+        <div>
+          <label class="field-label" for="{{ form.total_rupees.id_for_label }}">{{ form.total_rupees.label }}</label>
+          {{ form.total_rupees }}
+          {% if form.total_rupees.errors %}<div role="alert">{{ form.total_rupees.errors }}</div>{% endif %}
+        </div>
+        <div>
+          <label class="field-label" for="{{ form.deadline.id_for_label }}">{{ form.deadline.label }}</label>
+          {{ form.deadline }}
+          {% if form.deadline.errors %}<div role="alert">{{ form.deadline.errors }}</div>{% endif %}
+        </div>
+      </div>
+
+      <fieldset>
+        <legend>{{ form.split_mode.label }}</legend>
+        <div class="grid gap-3 sm:grid-cols-2">
+          {% for choice in form.split_mode %}
+            <label for="{{ choice.id_for_label }}" class="block cursor-pointer">
+              <input type="radio" name="{{ form.split_mode.html_name }}" value="{{ choice.data.value }}"
+                     id="{{ choice.id_for_label }}" {% if choice.data.selected %}checked{% endif %}
+                     class="peer sr-only split-mode-radio" required>
+              <div class="flex h-full flex-col justify-between gap-1.5 rounded-xl border border-stone-300 bg-stone-50/70 p-3.5 transition duration-150 hover:border-stone-400 hover:bg-white peer-checked:border-teal-800 peer-checked:bg-teal-50/70 peer-checked:ring-2 peer-checked:ring-teal-800/20 peer-focus-visible:ring-2 peer-focus-visible:ring-teal-800">
+                <span class="text-sm font-semibold text-stone-900">{{ choice.choice_label }}</span>
+                <p class="text-xs text-stone-600">
+                  {% if choice.data.value == "equal" %}
+                    Divide evenly to the paisa. Remainder paise go to the first shares.
+                  {% else %}
+                    Enter an exact rupee share for each selected friend.
+                  {% endif %}
+                </p>
+              </div>
+            </label>
+          {% endfor %}
+        </div>
+        {% if form.split_mode.errors %}<div role="alert">{{ form.split_mode.errors }}</div>{% endif %}
+      </fieldset>
+
+      <div class="rounded-xl border border-stone-200 bg-stone-50/70 p-3.5">
+        <label class="flex cursor-pointer items-start gap-3">
+          <input type="checkbox" name="{{ form.include_payer.html_name }}" id="{{ form.include_payer.id_for_label }}"
+                 {% if form.include_payer.value %}checked{% endif %}
+                 class="checkbox checkbox-sm mt-0.5 border-stone-400 checked:border-teal-800 checked:bg-teal-800 checked:text-white">
+          <span class="min-w-0">
+            <span class="block text-sm font-medium text-stone-900">{{ form.include_payer.label }}</span>
+            <span class="block text-xs text-stone-600">{{ form.include_payer.help_text }}</span>
+          </span>
+        </label>
+
+        <div id="payer-share-wrap" class="mt-3 border-t border-stone-200 pt-3 {% if form.split_mode.value != 'custom' or not form.include_payer.value %}hidden{% endif %}">
+          <label class="field-label" for="{{ form.payer_amount_rupees.id_for_label }}">{{ form.payer_amount_rupees.label }}</label>
+          <div class="flex flex-wrap items-center gap-2">
+            <div class="w-40">{{ form.payer_amount_rupees }}</div>
+            <button type="button" id="fill-payer-remainder"
+                    class="btn btn-sm border-stone-300 bg-white text-stone-800 hover:bg-stone-100">Fill remainder</button>
+          </div>
+          {% if form.payer_amount_rupees.errors %}<div role="alert">{{ form.payer_amount_rupees.errors }}</div>{% endif %}
+        </div>
+      </div>
+
+      <fieldset>
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <legend class="mb-0">{{ form.participants.label }}</legend>
+          <p id="split-preview" class="text-xs font-medium text-teal-800 tabular-nums" aria-live="polite"></p>
+        </div>
+        <div class="mt-2 divide-y divide-stone-200 rounded-xl border border-stone-200 bg-white">
+          {% for row in form.participant_inputs %}
+            <div class="p-3.5">
+              <div class="flex flex-wrap items-center justify-between gap-3">
+                <label class="flex min-w-0 flex-1 cursor-pointer items-center gap-3"
+                       for="id_participant_{{ row.member.pk }}">
+                  <input type="checkbox"
+                         name="participants"
+                         value="{{ row.member.pk }}"
+                         id="id_participant_{{ row.member.pk }}"
+                         {% if row.checked %}checked{% endif %}
+                         class="participant-check checkbox checkbox-sm border-stone-400 checked:border-teal-800 checked:bg-teal-800 checked:text-white">
+                  <span aria-hidden="true"
+                        class="grid size-7 shrink-0 place-items-center rounded-full bg-stone-100 text-xs font-semibold text-stone-800">
+                    {{ row.member.display_name|slice:":1"|upper }}
+                  </span>
+                  <span class="truncate text-sm font-medium text-stone-900">{{ row.member.display_name }}</span>
+                </label>
+
+                <div class="custom-amount-wrap w-32 shrink-0 {% if form.split_mode.value != 'custom' %}hidden{% endif %}">
+                  <label class="sr-only" for="{{ row.amount_field.id_for_label }}">{{ row.amount_field.label }}</label>
+                  {{ row.amount_field }}
+                </div>
+              </div>
+              {% if row.amount_field.errors %}
+                <div role="alert" class="mt-1 pl-9">{{ row.amount_field.errors }}</div>
+              {% endif %}
+            </div>
+          {% endfor %}
+        </div>
+        {% if form.participants.errors %}<div role="alert">{{ form.participants.errors }}</div>{% endif %}
+      </fieldset>
+
+      <div>
+        <label class="field-label" for="{{ form.qr_file.id_for_label }}">{{ form.qr_file.label }}</label>
+        <input type="file"
+               name="{{ form.qr_file.html_name }}"
+               id="{{ form.qr_file.id_for_label }}"
+               accept="image/png,image/jpeg,image/webp"
+               class="file-input file-input-bordered w-full border-stone-300 bg-white text-sm text-stone-700">
+        {% if form.qr_file.errors %}<div role="alert">{{ form.qr_file.errors }}</div>{% endif %}
+        <p class="helptext">
+          {{ form.qr_file.help_text }}
+          {% if not member.upi_id %}
+            You haven’t added a UPI ID yet—you can set it in <a class="font-medium text-teal-800 underline" href="{% url 'chat:group_detail' group.pk %}">Members &amp; invite</a>.
+          {% endif %}
+        </p>
+      </div>
+
+      <button class="btn w-full border-0 bg-teal-800 text-white shadow-xs transition duration-150 hover:-translate-y-0.5 hover:bg-teal-900 active:scale-[0.98] disabled:opacity-70"
+              type="submit">Create expense request</button>
+    </form>
+
+    <script>
+      const totalInput = document.getElementById("{{ form.total_rupees.id_for_label }}");
+      const splitRadios = document.querySelectorAll(".split-mode-radio");
+      const includePayerBox = document.getElementById("{{ form.include_payer.id_for_label }}");
+      const payerShareWrap = document.getElementById("payer-share-wrap");
+      const payerAmountInput = document.getElementById("{{ form.payer_amount_rupees.id_for_label }}");
+      const fillRemainderBtn = document.getElementById("fill-payer-remainder");
+      const customWraps = document.querySelectorAll(".custom-amount-wrap");
+      const participantChecks = document.querySelectorAll(".participant-check");
+      const splitPreview = document.getElementById("split-preview");
+
+      function parsePaise(raw) {
+        const cleaned = (raw || "").trim();
+        if (!/^\d+(?:\.\d{1,2})?$/.test(cleaned)) return null;
+        const [whole, frac = ""] = cleaned.split(".");
+        return Number(whole) * 100 + Number((frac + "00").slice(0, 2));
+      }
+
+      function formatRupees(paise) {
+        const sign = paise < 0 ? "-" : "";
+        const abs = Math.abs(paise);
+        const whole = Math.floor(abs / 100);
+        const rem = abs % 100;
+        return rem ? `${sign}₹${whole}.${String(rem).padStart(2, "0")}` : `${sign}₹${whole}`;
+      }
+
+      function currentSplitMode() {
+        for (const radio of splitRadios) {
+          if (radio.checked) return radio.value;
+        }
+        return "equal";
+      }
+
+      function syncSplitUi() {
+        const mode = currentSplitMode();
+        const isCustom = mode === "custom";
+        const includePayer = includePayerBox.checked;
+
+        for (const wrap of customWraps) {
+          wrap.classList.toggle("hidden", !isCustom);
+        }
+        payerShareWrap.classList.toggle("hidden", !(isCustom && includePayer));
+
+        const totalPaise = parsePaise(totalInput.value);
+        const checkedRows = Array.from(participantChecks).filter(el => el.checked);
+
+        if (!isCustom) {
+          if (totalPaise && checkedRows.length) {
+            const count = checkedRows.length + (includePayer ? 1 : 0);
+            const firstShare = Math.ceil(totalPaise / count);
+            splitPreview.textContent = `~${formatRupees(firstShare)} per person (${count} ${count === 1 ? "person" : "people"})`;
+          } else {
+            splitPreview.textContent = "";
+          }
+          return;
+        }
+
+        let othersPaise = 0;
+        for (const check of checkedRows) {
+          const row = check.closest("div").parentElement;
+          const amtInput = row.querySelector('input[type="text"]');
+          const parsed = amtInput ? parsePaise(amtInput.value) : null;
+          if (parsed) othersPaise += parsed;
+        }
+        if (totalPaise !== null) {
+          const remaining = totalPaise - othersPaise;
+          if (includePayer) {
+            splitPreview.textContent = `Your remainder: ${formatRupees(remaining)}`;
+          } else {
+            splitPreview.textContent = `Assigned: ${formatRupees(othersPaise)} / ${formatRupees(totalPaise)}`;
+          }
+        } else {
+          splitPreview.textContent = "";
+        }
+      }
+
+      if (fillRemainderBtn && payerAmountInput) {
+        fillRemainderBtn.addEventListener("click", () => {
+          const totalPaise = parsePaise(totalInput.value);
+          if (totalPaise === null) return;
+          let othersPaise = 0;
+          for (const check of participantChecks) {
+            if (!check.checked) continue;
+            const row = check.closest("div").parentElement;
+            const amtInput = row.querySelector('input[type="text"]');
+            const parsed = amtInput ? parsePaise(amtInput.value) : null;
+            if (parsed) othersPaise += parsed;
+          }
+          const remaining = Math.max(0, totalPaise - othersPaise);
+          const whole = Math.floor(remaining / 100);
+          const rem = remaining % 100;
+          payerAmountInput.value = rem ? `${whole}.${String(rem).padStart(2, "0")}` : String(whole);
+          syncSplitUi();
+        });
+      }
+
+      document.querySelector(".expense-form").addEventListener("input", syncSplitUi);
+      document.querySelector(".expense-form").addEventListener("change", syncSplitUi);
+      syncSplitUi();
+    </script>
+  {% endif %}
+</section>
+{% endblock %}

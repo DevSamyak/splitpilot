@@ -50,6 +50,7 @@ INSTALLED_APPS = [
     "accounts",
     "chat",
     "payments",
+    "expenses",
 ]
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
@@ -94,6 +95,14 @@ USE_TZ = True
 STATIC_URL = "/static/"
 STATICFILES_DIRS = [BASE_DIR / "static"]
 STATIC_ROOT = BASE_DIR / "staticfiles"
+
+MEDIA_URL = "/media/"
+raw_media_root = os.environ.get("MEDIA_ROOT", "").strip()
+MEDIA_ROOT = (
+    Path(raw_media_root)
+    if raw_media_root and Path(raw_media_root).is_absolute()
+    else BASE_DIR / (raw_media_root or "media")
+)
 
 if not DEBUG:
     # Serve collected files after SecurityMiddleware has applied its HTTPS policy.

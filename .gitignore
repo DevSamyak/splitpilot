@@ -6,6 +6,7 @@ __pycache__/
 /assets/.tools/
 /static/css/app.css
 /staticfiles/
+/media/
 
 # Local documentation, agent instructions, and session records
 *.[mM][dD]

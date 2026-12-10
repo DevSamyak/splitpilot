@@ -2,12 +2,12 @@ from django.contrib.auth.decorators import login_required
 from django.http import HttpResponse, HttpResponseBadRequest
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
-from django.views.decorators.http import require_GET, require_http_methods
+from django.views.decorators.http import require_GET, require_http_methods, require_POST
 
-from .forms import GroupForm, JoinForm
+from .forms import GroupForm, JoinForm, UpiIdForm
 from .models import Group
 from .selectors import get_membership_or_404, groups_for_user, messages_after, recent_messages
-from .services import DisplayNameTaken, GroupFull, InvalidMessage, create_group, join_group, post_message
+from .services import DisplayNameTaken, GroupFull, InvalidMessage, InvalidUpiId, create_group, join_group, post_message, update_upi_id
 
 
 @login_required
@@ -59,6 +59,42 @@ def group_detail(request, group_id):
         "group": group, "member": member, "members": group.memberships.order_by("pk"),
         "invite_url": request.build_absolute_uri(invite_path),
         "chat_messages": recent_messages(group),
+        "upi_form": UpiIdForm(initial={"upi_id": member.upi_id}),
+    })
+
+
+@login_required
+@require_POST
+def update_upi(request, group_id):
+    member = get_membership_or_404(request.user, group_id)
+    form = UpiIdForm(request.POST)
+    if form.is_valid():
+        try:
+            updated = update_upi_id(member=member, upi_id=form.cleaned_data["upi_id"])
+        except InvalidUpiId as exc:
+            form.add_error("upi_id", str(exc))
+        else:
+            if request.headers.get("HX-Request"):
+                return render(request, "chat/_upi_form.html", {
+                    "group": updated.group,
+                    "upi_form": UpiIdForm(initial={"upi_id": updated.upi_id}),
+                    "upi_saved": True,
+                })
+            return redirect("chat:group_detail", group_id=member.group_id)
+    if request.headers.get("HX-Request"):
+        return render(request, "chat/_upi_form.html", {
+            "group": member.group,
+            "upi_form": form,
+            "upi_saved": False,
+        })
+    group = member.group
+    invite_path = reverse("chat:join", args=[group.invite_token])
+    return render(request, "chat/group_detail.html", {
+        "group": group, "member": member, "members": group.memberships.order_by("pk"),
+        "invite_url": request.build_absolute_uri(invite_path),
+        "chat_messages": recent_messages(group),
+        "upi_form": form,
+        "open_members_dialog": True,
     })
 
 

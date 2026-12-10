@@ -1,0 +1,25 @@
+<form id="upi-profile-form"
+      method="post"
+      action="{% url 'chat:update_upi' group.pk %}"
+      hx-post="{% url 'chat:update_upi' group.pk %}"
+      hx-swap="outerHTML"
+      class="upi-form rounded-xl border border-stone-200 bg-stone-50/70 p-3.5">
+  {% csrf_token %}
+  <div class="flex items-start justify-between gap-2">
+    <label class="field-label" for="{{ upi_form.upi_id.id_for_label }}">{{ upi_form.upi_id.label }}</label>
+    {% if upi_saved %}
+      <span class="badge badge-xs border-teal-800/20 bg-teal-50 text-teal-900">Saved</span>
+    {% endif %}
+  </div>
+  <div class="flex items-center gap-2">
+    <div class="min-w-0 flex-1">{{ upi_form.upi_id }}</div>
+    <button class="btn btn-sm shrink-0 border-0 bg-teal-800 text-white transition hover:bg-teal-900 active:scale-[0.98]"
+            type="submit">Save</button>
+  </div>
+  {% if upi_form.upi_id.errors %}
+    <div role="alert">{{ upi_form.upi_id.errors }}</div>
+  {% endif %}
+  {% if upi_form.upi_id.help_text %}
+    <p class="helptext">{{ upi_form.upi_id.help_text }}</p>
+  {% endif %}
+</form>

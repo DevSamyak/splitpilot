@@ -1,3 +1,5 @@
+import re
+
 from django.db import transaction
 from django.db.models import Value
 from django.db.models.functions import Lower
@@ -49,6 +51,32 @@ def join_group(*, user: User, token: str, display_name: str) -> Membership:
 
 class InvalidMessage(ValueError):
     pass
+
+
+class InvalidUpiId(ValueError):
+    pass
+
+
+UPI_ID_RE = re.compile(r"^[A-Za-z0-9._-]{2,}@[A-Za-z0-9.-]{2,}$")
+
+
+@transaction.atomic
+def update_upi_id(*, member: Membership, upi_id: str) -> Membership:
+    cleaned = upi_id.strip()
+    if len(cleaned) > 100 or "\x00" in cleaned:
+        raise InvalidUpiId("Enter a valid UPI ID (up to 100 characters), or leave it blank.")
+    if cleaned and not UPI_ID_RE.fullmatch(cleaned):
+        raise InvalidUpiId("Enter a valid UPI ID like name@bank, or leave it blank.")
+
+    locked_member = Membership.objects.select_for_update().select_related("group").get(pk=member.pk)
+    if locked_member.upi_id == cleaned:
+        return locked_member
+
+    locked_member.upi_id = cleaned
+    locked_member.full_clean()
+    locked_member.save()
+    ActivityLog.objects.create(group=locked_member.group, actor=locked_member, action="member_upi_updated")
+    return locked_member
 
 
 @transaction.atomic

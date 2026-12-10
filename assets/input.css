@@ -2,12 +2,15 @@
 @source "../templates";
 @source "../accounts/templates";
 @source "../chat/templates";
+@source "../expenses/templates";
 @plugin "./.tools/daisyui-5.8.3.mjs" {
   themes: light --default;
 }
 
 .auth-form input:not([type="hidden"]):not([type="radio"]):not([type="checkbox"]),
-.group-form input[type="text"] {
+.group-form input[type="text"],
+.upi-form input[type="text"],
+.expense-form input:not([type="hidden"]):not([type="radio"]):not([type="checkbox"]):not([type="file"]) {
   @apply w-full rounded-lg border border-stone-300 bg-white px-3.5 py-2.5 text-stone-900 shadow-2xs transition duration-150 placeholder:text-stone-400 focus:border-teal-800 focus:outline-none focus:ring-2 focus:ring-teal-800/20;
 }
 
@@ -17,17 +20,24 @@
 
 .auth-form label,
 .group-form label.field-label,
-.group-form legend {
+.group-form legend,
+.upi-form label.field-label,
+.expense-form label.field-label,
+.expense-form legend {
   @apply mb-1.5 block text-sm font-medium text-stone-800;
 }
 
 .auth-form .helptext,
-.group-form .helptext {
+.group-form .helptext,
+.upi-form .helptext,
+.expense-form .helptext {
   @apply mt-1.5 block text-xs leading-relaxed text-stone-600;
 }
 
 .auth-form .errorlist,
-.group-form .errorlist {
+.group-form .errorlist,
+.upi-form .errorlist,
+.expense-form .errorlist {
   @apply mt-1.5 space-y-0.5 text-xs font-medium text-red-800;
 }
 

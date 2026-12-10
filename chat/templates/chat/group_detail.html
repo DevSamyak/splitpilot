@@ -3,7 +3,7 @@
 {% block page_layout %}flex h-dvh flex-col{% endblock %}
 {% block main_layout %}mx-auto flex min-h-0 w-full max-w-3xl flex-1 flex-col border-x border-stone-200 bg-white shadow-2xs{% endblock %}
 {% block content %}
-<header class="flex shrink-0 items-center justify-between gap-3 border-b border-stone-200 bg-white px-4 py-3">
+<header class="flex shrink-0 flex-wrap items-center justify-between gap-2.5 border-b border-stone-200 bg-white px-4 py-3">
   <div class="min-w-0">
     <a class="inline-flex items-center gap-1 text-xs font-medium text-teal-800 transition hover:text-teal-900"
        href="{% url 'chat:group_list' %}">
@@ -17,11 +17,21 @@
       </span>
     </div>
   </div>
-  <button class="btn btn-sm shrink-0 border-stone-300 bg-white text-stone-800 transition hover:bg-stone-100 active:scale-[0.98]"
-          type="button" id="open-members" aria-haspopup="dialog" aria-controls="members-dialog">
-    Members &amp; invite
-    <span class="badge badge-xs border-stone-200 bg-stone-100 text-stone-700 tabular-nums">{{ members|length }}</span>
-  </button>
+  <div class="flex flex-wrap items-center gap-2">
+    <a class="btn btn-sm shrink-0 border-stone-300 bg-white text-stone-800 transition hover:bg-stone-100 active:scale-[0.98]"
+       href="{% url 'expenses:dashboard' group.pk %}">
+      Expenses
+    </a>
+    <a class="btn btn-sm shrink-0 border-0 bg-teal-800 text-white shadow-2xs transition hover:bg-teal-900 active:scale-[0.98]"
+       href="{% url 'expenses:expense_new' group.pk %}">
+      Request payment
+    </a>
+    <button class="btn btn-sm shrink-0 border-stone-300 bg-white text-stone-800 transition hover:bg-stone-100 active:scale-[0.98]"
+            type="button" id="open-members" aria-haspopup="dialog" aria-controls="members-dialog">
+      Members &amp; invite
+      <span class="badge badge-xs border-stone-200 bg-stone-100 text-stone-700 tabular-nums">{{ members|length }}</span>
+    </button>
+  </div>
 </header>
 
 <section id="chat-history" aria-label="Chat history" tabindex="0"
@@ -51,6 +61,10 @@
         </li>
       {% endfor %}
     </ul>
+    <div class="mb-4">
+      <h3 class="mb-2 text-sm font-medium text-stone-800">Your profile</h3>
+      {% include "chat/_upi_form.html" %}
+    </div>
     <label class="text-sm font-medium text-stone-800" for="invite-link">Invite link</label>
     <p id="invite-help" class="my-1.5 text-xs leading-relaxed text-stone-600">
       Send this link to a friend. They can open it in their browser, sign in, and choose Join group.
@@ -70,6 +84,9 @@
   document.getElementById("open-members").addEventListener("click", () => {
     membersDialog.showModal();
   });
+  {% if open_members_dialog %}
+  membersDialog.showModal();
+  {% endif %}
 
   const historyPanel = document.getElementById("chat-history");
   for (const item of historyPanel.querySelectorAll("[data-message-id]")) {
