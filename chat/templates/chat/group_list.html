@@ -1,50 +1,63 @@
-{% extends "base.html" %}
+{% extends "chat/shell.html" %}
+{% load chat_extras %}
 {% block title %}Your groups · SplitPilot{% endblock %}
-{% block content %}
-<div class="flex flex-wrap items-center justify-between gap-4">
-  <div>
-    <h1 class="text-3xl font-semibold tracking-tight text-stone-900">Your groups</h1>
-    <p class="mt-1 text-sm text-stone-600">Open a group to chat, track splits, and settle dues.</p>
-  </div>
-  <a class="btn border-0 bg-teal-800 text-white shadow-xs transition duration-150 hover:-translate-y-0.5 hover:bg-teal-900 active:scale-[0.98]"
-     href="{% url 'chat:group_new' %}">{% if groups %}Create group{% else %}Create your first group{% endif %}</a>
-</div>
 
-<ul class="mt-6 grid gap-4 sm:grid-cols-2">
-  {% for group in groups %}
-    <li>
-      <a class="group flex items-center justify-between gap-4 rounded-xl border border-stone-200 bg-white p-5 shadow-2xs transition duration-150 hover:-translate-y-0.5 hover:border-teal-800/40 hover:shadow-md active:scale-[0.99]"
-         href="{% url 'chat:group_detail' group.pk %}">
-        <div class="flex min-w-0 items-center gap-3.5">
-          <span aria-hidden="true"
-                class="grid size-10 shrink-0 place-items-center rounded-xl bg-stone-100 font-semibold text-teal-900 transition group-hover:bg-teal-50">
-            {{ group.name|slice:":1"|upper }}
-          </span>
-          <div class="min-w-0 space-y-1">
-            <strong class="block break-words text-base font-semibold text-stone-900">{{ group.name }}</strong>
-            <span class="badge badge-sm {% if group.payment_mode == 'demo' %}border-teal-800/20 bg-teal-50 text-teal-900{% else %}border-stone-200 bg-stone-100 text-stone-700{% endif %}">
-              {{ group.get_payment_mode_display }} payments
-            </span>
+{% block shell_main %}
+<header class="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-line bg-surface px-4 py-3 sm:px-6">
+  <div class="flex items-center gap-2.5">
+    <a class="grid size-9 shrink-0 place-items-center rounded-xl text-ink-muted transition hover:bg-surface-2 hover:text-ink lg:hidden"
+       href="{% url 'chat:chat_list' %}"
+       aria-label="Back to chats">
+      <svg class="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>
+    </a>
+    <div>
+      <h1 class="text-xl font-bold tracking-tight text-ink sm:text-2xl">Your groups</h1>
+      <p class="text-xs text-ink-muted">Open a group to chat, track splits, and settle dues.</p>
+    </div>
+  </div>
+  <a class="btn btn-sm sp-btn-primary shadow-xs transition duration-150 hover:-translate-y-0.5 hover:brightness-110 active:scale-[0.98]"
+     href="{% url 'chat:group_new' %}">{% if groups %}Create group{% else %}Create your first group{% endif %}</a>
+</header>
+
+<div class="min-h-0 flex-1 overflow-y-auto px-4 py-6 sm:px-6">
+  <div class="mx-auto max-w-4xl">
+    <ul class="grid gap-4 sm:grid-cols-2">
+      {% for group in groups %}
+        <li>
+          <a class="group sp-card flex items-center justify-between gap-4 p-5 transition duration-150 hover:-translate-y-0.5 hover:border-brand/50 hover:shadow-md active:scale-[0.99]"
+             href="{% url 'chat:group_detail' group.pk %}">
+            <div class="flex min-w-0 items-center gap-3.5">
+              <span aria-hidden="true"
+                    class="grid size-11 shrink-0 place-items-center rounded-full text-sm font-bold {{ group.pk|avatar_palette }}">
+                {{ group.name|slice:":1"|upper }}
+              </span>
+              <div class="min-w-0 space-y-1">
+                <strong class="block break-words text-base font-semibold text-ink">{{ group.name }}</strong>
+                <span class="badge badge-sm {% if group.payment_mode == 'demo' %}border-brand/30 bg-brand/15 text-brand{% else %}border-line bg-surface-2 text-ink-muted{% endif %}">
+                  {{ group.get_payment_mode_display }} payments
+                </span>
+              </div>
+            </div>
+            <svg class="size-5 shrink-0 text-ink-muted transition-transform duration-150 group-hover:translate-x-0.5 group-hover:text-brand"
+                 viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+              <path fill-rule="evenodd" d="M7.21 14.77a.75.75 0 01.02-1.06L11.168 10 7.23 6.29a.75.75 0 111.04-1.08l4.5 4.25a.75.75 0 010 1.08l-4.5 4.25a.75.75 0 01-1.06-.02z" clip-rule="evenodd"/>
+            </svg>
+          </a>
+        </li>
+      {% empty %}
+        <li class="sm:col-span-2">
+          <div class="rounded-2xl border border-dashed border-line bg-surface p-8 text-center">
+            <div aria-hidden="true" class="mx-auto mb-3 grid size-12 place-items-center rounded-full bg-brand/15 text-brand">
+              <svg class="size-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M18 18.72a9.094 9.094 0 003.741-.479 3 3 0 00-4.682-2.72m.94 3.198l.001.031c0 .225-.012.447-.037.666A11.944 11.944 0 0112 21c-2.17 0-4.207-.576-5.963-1.584A6.062 6.062 0 016 18.719m12 0a5.971 5.971 0 00-.941-3.197m0 0A5.995 5.995 0 0012 12.75a5.995 5.995 0 00-5.058 2.772m0 0a3 3 0 00-4.681 2.72 8.986 8.986 0 003.74.477m.94-3.197a5.971 5.971 0 00-.94 3.197M15 6.75a3 3 0 11-6 0 3 3 0 016 0zm6 3a2.25 2.25 0 11-4.5 0 2.25 2.25 0 014.5 0zm-13.5 0a2.25 2.25 0 11-4.5 0 2.25 2.25 0 014.5 0z"/>
+              </svg>
+            </div>
+            <p class="text-base font-medium text-ink">You haven’t joined any groups yet.</p>
+            <p class="mt-1 text-sm text-ink-muted">Create a group in Demo or Real mode and share the invite link with friends.</p>
           </div>
-        </div>
-        <svg class="size-5 shrink-0 text-stone-400 transition-transform duration-150 group-hover:translate-x-0.5 group-hover:text-teal-800"
-             viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
-          <path fill-rule="evenodd" d="M7.21 14.77a.75.75 0 01.02-1.06L11.168 10 7.23 6.29a.75.75 0 111.04-1.08l4.5 4.25a.75.75 0 010 1.08l-4.5 4.25a.75.75 0 01-1.06-.02z" clip-rule="evenodd"/>
-        </svg>
-      </a>
-    </li>
-  {% empty %}
-    <li class="sm:col-span-2">
-      <div class="rounded-2xl border border-dashed border-stone-300 bg-white p-8 text-center">
-        <div aria-hidden="true" class="mx-auto mb-3 grid size-12 place-items-center rounded-full bg-teal-50 text-teal-800">
-          <svg class="size-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75">
-            <path stroke-linecap="round" stroke-linejoin="round" d="M18 18.72a9.094 9.094 0 003.741-.479 3 3 0 00-4.682-2.72m.94 3.198l.001.031c0 .225-.012.447-.037.666A11.944 11.944 0 0112 21c-2.17 0-4.207-.576-5.963-1.584A6.062 6.062 0 016 18.719m12 0a5.971 5.971 0 00-.941-3.197m0 0A5.995 5.995 0 0012 12.75a5.995 5.995 0 00-5.058 2.772m0 0a3 3 0 00-4.681 2.72 8.986 8.986 0 003.74.477m.94-3.197a5.971 5.971 0 00-.94 3.197M15 6.75a3 3 0 11-6 0 3 3 0 016 0zm6 3a2.25 2.25 0 11-4.5 0 2.25 2.25 0 014.5 0zm-13.5 0a2.25 2.25 0 11-4.5 0 2.25 2.25 0 014.5 0z"/>
-          </svg>
-        </div>
-        <p class="text-base font-medium text-stone-900">You haven’t joined any groups yet.</p>
-        <p class="mt-1 text-sm text-stone-600">Create a group in Demo or Real mode and share the invite link with friends.</p>
-      </div>
-    </li>
-  {% endfor %}
-</ul>
+        </li>
+      {% endfor %}
+    </ul>
+  </div>
+</div>
 {% endblock %}

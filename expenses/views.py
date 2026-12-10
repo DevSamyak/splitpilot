@@ -3,6 +3,7 @@ import uuid
 from django.contrib.auth.decorators import login_required
 from django.http import Http404, HttpResponseBadRequest, HttpResponseForbidden
 from django.shortcuts import redirect, render
+from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.http import require_GET, require_http_methods, require_POST
 
@@ -71,6 +72,8 @@ def dashboard(request, group_id: int):
             "summary": summary,
             "group_now": group_now(member.group),
             "group_today": group_today(member.group),
+            "active_nav": "expenses",
+            "active_expenses_url": reverse("expenses:dashboard", args=[member.group_id]),
         },
     )
 
@@ -145,6 +148,8 @@ def expense_new(request, group_id: int):
             "form": form,
             "has_other_members": has_other_members,
             "source_draft": source_draft,
+            "active_nav": "expenses",
+            "active_expenses_url": reverse("expenses:dashboard", args=[group.pk]),
         },
     )
 
@@ -165,6 +170,8 @@ def expense_preview(request, group_id: int, request_id: uuid.UUID):
             "member": member,
             "preview": preview,
             "confirm_error": "",
+            "active_nav": "expenses",
+            "active_expenses_url": reverse("expenses:dashboard", args=[member.group_id]),
         },
     )
 
@@ -194,6 +201,8 @@ def expense_confirm(request, group_id: int):
                 "member": member,
                 "preview": preview,
                 "confirm_error": "Could not send payment requests right now. Nothing was saved or sent—please retry.",
+                "active_nav": "expenses",
+                "active_expenses_url": reverse("expenses:dashboard", args=[member.group_id]),
             },
         )
     return redirect("expenses:dashboard", group_id=member.group_id)

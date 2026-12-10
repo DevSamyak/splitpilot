@@ -1,4 +1,11 @@
 {% for message in chat_messages %}
+  {% if message.day_label %}
+    <div data-day-pill class="pointer-events-none sticky top-2 z-10 my-2.5 flex justify-center">
+      <span class="rounded-full border border-line bg-surface/90 px-3 py-0.5 text-[11px] font-semibold text-ink-muted shadow-2xs backdrop-blur-xs">
+        {{ message.day_label }}
+      </span>
+    </div>
+  {% endif %}
   {% include "chat/_message.html" %}
 {% endfor %}
 {% with last=chat_messages|last %}

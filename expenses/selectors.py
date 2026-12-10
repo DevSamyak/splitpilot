@@ -1,4 +1,5 @@
 from dataclasses import dataclass
+from urllib.parse import parse_qs, urlsplit
 import uuid
 
 from django.db.models import Prefetch, Q, QuerySet
@@ -69,6 +70,11 @@ class DirectPaymentCard:
     qr_url: str
     can_pay: bool
     can_check_payment: bool
+    current_now: object
+    payer_upi_id: str
+    step_index: int
+    paid_via_label: str
+    expenses_url: str
 
 
 @dataclass(frozen=True)
@@ -79,6 +85,17 @@ class DirectProofResultCard:
     is_payer: bool
     is_debtor: bool
     display_label: str
+    expenses_url: str
+
+
+@dataclass(frozen=True)
+class PilotNoteCard:
+    expense: Expense | None
+    share: ExpenseShare | None
+    category: str
+    is_all_settled: bool
+    expenses_url: str
+    direct_chat_url: str
 
 
 @dataclass(frozen=True)
@@ -160,6 +177,15 @@ def build_draft_preview(draft: ExpenseDraft) -> DraftPreviewView:
         shares=share_views,
         has_qr=image_field_exists(draft.qr_image),
     )
+
+
+def _extract_payer_upi_id(expense: Expense) -> str:
+    if expense.upi_uri:
+        parsed = urlsplit(expense.upi_uri)
+        pa_values = parse_qs(parsed.query).get("pa") or []
+        if pa_values and pa_values[0].strip():
+            return pa_values[0].strip()
+    return (expense.payer.upi_id or "").strip()
 
 
 def _share_status_presentation(share: ExpenseShare, current_now) -> tuple[bool, str, str]:
@@ -299,6 +325,7 @@ def attach_conversation_cards(
     for msg in messages:
         msg.payment_card = None
         msg.proof_result_card = None
+        msg.pilot_note_card = None
         payload = msg.payload if isinstance(msg.payload, dict) else {}
         share_id = payload.get("share_id")
         if not isinstance(share_id, int) or isinstance(share_id, bool):
@@ -333,6 +360,13 @@ def attach_conversation_cards(
             elif has_expense_qr:
                 qr_url = reverse("expenses:expense_qr", args=[share.expense.group_id, share.expense_id])
 
+            if share.status == ExpenseShare.Status.PAID:
+                step_index = 3
+            elif share.status == ExpenseShare.Status.AWAITING_REVIEW:
+                step_index = 2
+            else:
+                step_index = 1
+
             msg.payment_card = DirectPaymentCard(
                 share=share,
                 expense=share.expense,
@@ -345,6 +379,11 @@ def attach_conversation_cards(
                 qr_url=qr_url,
                 can_pay=can_pay,
                 can_check_payment=can_check,
+                current_now=current_now,
+                payer_upi_id=_extract_payer_upi_id(share.expense),
+                step_index=step_index,
+                paid_via_label=share.get_paid_via_display() if share.paid_via else "",
+                expenses_url=reverse("expenses:dashboard", args=[share.expense.group_id]),
             )
         elif msg.kind == Message.Kind.PROOF_RESULT:
             outcome = "razorpay" if share.paid_via == ExpenseShare.PaidVia.RAZORPAY else str(
@@ -357,7 +396,120 @@ def attach_conversation_cards(
                 is_payer=is_payer,
                 is_debtor=is_debtor,
                 display_label=share.get_status_display(),
+                expenses_url=reverse("expenses:dashboard", args=[share.expense.group_id]),
             )
+    return messages
+
+
+def attach_pilot_cards(*, viewer: User, messages: list[Message]) -> list[Message]:
+    """Enrich Pilot thread messages from live DB Expense/ExpenseShare records."""
+    expense_ids: set[int] = set()
+    share_ids: set[int] = set()
+    for msg in messages:
+        payload = msg.payload if isinstance(msg.payload, dict) else {}
+        eid = payload.get("expense_id")
+        sid = payload.get("share_id")
+        if isinstance(eid, int) and not isinstance(eid, bool):
+            expense_ids.add(eid)
+        if isinstance(sid, int) and not isinstance(sid, bool):
+            share_ids.add(sid)
+
+    shares_by_id = (
+        {
+            s.pk: s
+            for s in ExpenseShare.objects.filter(pk__in=share_ids)
+            .filter(Q(member__user=viewer) | Q(expense__payer__user=viewer))
+            .select_related("expense", "expense__group", "expense__payer", "member")
+        }
+        if share_ids
+        else {}
+    )
+    expenses_by_id = (
+        {
+            e.pk: e
+            for e in Expense.objects.filter(pk__in=expense_ids)
+            .filter(Q(payer__user=viewer) | Q(shares__member__user=viewer))
+            .select_related("group", "payer")
+            .distinct()
+        }
+        if expense_ids
+        else {}
+    )
+
+    peer_keys: dict[int, str] = {}
+    for share in shares_by_id.values():
+        other_uid = (
+            share.member.user_id
+            if share.expense.payer.user_id == viewer.pk
+            else share.expense.payer.user_id
+        )
+        if other_uid and other_uid != viewer.pk:
+            low, high = sorted((viewer.pk, other_uid))
+            peer_keys[other_uid] = f"{low}:{high}"
+    conv_by_key = (
+        {
+            c.direct_key: c.pk
+            for c in Conversation.objects.filter(
+                kind=Conversation.Kind.DIRECT,
+                direct_key__in=list(peer_keys.values()),
+            ).only("pk", "direct_key")
+        }
+        if peer_keys
+        else {}
+    )
+
+    for msg in messages:
+        msg.payment_card = None
+        msg.proof_result_card = None
+        payload = msg.payload if isinstance(msg.payload, dict) else {}
+        sid = payload.get("share_id")
+        eid = payload.get("expense_id")
+        share = shares_by_id.get(sid) if isinstance(sid, int) and not isinstance(sid, bool) else None
+        expense = (
+            share.expense
+            if share is not None
+            else (expenses_by_id.get(eid) if isinstance(eid, int) and not isinstance(eid, bool) else None)
+        )
+
+        event = str(payload.get("event") or "")
+        text_lower = (msg.text or "").lower()
+        is_all_settled = (
+            event in {"all_settled", "expense_settled"}
+            or "everyone paid" in text_lower
+            or "everyone has paid" in text_lower
+            or (expense is not None and msg.dedupe_key.startswith("settled:"))
+        )
+        if share is not None and share.status == ExpenseShare.Status.AWAITING_REVIEW and share.expense.payer.user_id == viewer.pk:
+            category = "needs_you"
+        elif is_all_settled or (share is not None and share.status == ExpenseShare.Status.PAID) or "paid" in text_lower:
+            category = "paid"
+        elif expense is not None or "requested" in text_lower:
+            category = "request"
+        else:
+            category = "note"
+
+        direct_chat_url = ""
+        if share is not None:
+            other_uid = (
+                share.member.user_id
+                if share.expense.payer.user_id == viewer.pk
+                else share.expense.payer.user_id
+            )
+            dkey = peer_keys.get(other_uid)
+            conv_id = conv_by_key.get(dkey) if dkey else None
+            if conv_id:
+                direct_chat_url = reverse("chat:chat_detail", args=[conv_id])
+
+        msg.pilot_note_card = PilotNoteCard(
+            expense=expense,
+            share=share,
+            category=category,
+            is_all_settled=is_all_settled,
+            expenses_url=(
+                reverse("expenses:dashboard", args=[expense.group_id]) if expense is not None else ""
+            ),
+            direct_chat_url=direct_chat_url,
+        )
     return messages
 
 

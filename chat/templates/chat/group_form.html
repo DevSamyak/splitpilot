@@ -1,17 +1,32 @@
-{% extends "base.html" %}
+{% extends "chat/shell.html" %}
 {% block title %}Create group · SplitPilot{% endblock %}
-{% block content %}
-<section class="mx-auto max-w-md rounded-2xl border border-stone-200 bg-white p-6 shadow-sm sm:p-8">
-  <div class="mb-5 flex items-center gap-3.5">
-    <div id="avatar-preview" aria-hidden="true"
-         class="grid size-11 shrink-0 place-items-center rounded-full bg-teal-800 text-lg font-semibold text-white shadow-xs">
-      {{ form.display_name.value|default:user.first_name|slice:":1"|upper|default:"?" }}
-    </div>
-    <div>
-      <h1 class="text-2xl font-semibold tracking-tight text-stone-900 sm:text-3xl">Create group</h1>
-      <p class="text-sm text-stone-600">Set a group name and how expenses settle.</p>
-    </div>
+
+{% block shell_main %}
+<header class="flex shrink-0 items-center gap-2.5 border-b border-line bg-surface px-4 py-3">
+  <a class="grid size-9 shrink-0 place-items-center rounded-xl text-ink-muted transition hover:bg-surface-2 hover:text-ink"
+     href="{% url 'chat:group_list' %}"
+     aria-label="Back to groups">
+    <svg class="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>
+  </a>
+  <div>
+    <h1 class="text-lg font-bold tracking-tight text-ink sm:text-xl">Create group</h1>
+    <p class="text-xs text-ink-muted">Set a group name and how expenses settle.</p>
   </div>
-  {% include "chat/_group_form.html" with button="Create group" %}
-</section>
+</header>
+
+<div class="min-h-0 flex-1 overflow-y-auto px-4 py-6 sm:px-6 sm:py-10">
+  <section class="mx-auto max-w-md sp-card p-6 shadow-sm sm:p-8">
+    <div class="mb-5 flex items-center gap-3.5">
+      <div id="avatar-preview" aria-hidden="true"
+           class="grid size-11 shrink-0 place-items-center rounded-full sp-btn-primary text-lg font-semibold shadow-xs">
+        {{ form.display_name.value|default:user.first_name|slice:":1"|upper|default:"?" }}
+      </div>
+      <div>
+        <h2 class="text-lg font-semibold text-ink">Your group profile</h2>
+        <p class="text-xs text-ink-muted">This name appears next to your messages.</p>
+      </div>
+    </div>
+    {% include "chat/_group_form.html" with button="Create group" %}
+  </section>
+</div>
 {% endblock %}

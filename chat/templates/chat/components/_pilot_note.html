@@ -1,0 +1,47 @@
+{% with pcard=message.pilot_note_card %}
+{% if pcard and pcard.is_all_settled %}
+  <div class="chat-bubble w-full max-w-lg border border-money/35 border-l-[3px] border-l-money bg-gradient-to-br from-money/10 via-surface to-pilot-tint p-4 text-ink shadow-2xs"
+       data-confetti-key="pilot-settled-{{ message.pk }}">
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <span class="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-money">
+        <span aria-hidden="true">🎉</span>
+        <span>All settled{% if pcard.expense %} · {{ pcard.expense.group.name }}{% endif %}</span>
+      </span>
+      <span class="badge badge-sm border-money/30 bg-money/15 text-money">Everyone paid</span>
+    </div>
+    <p class="mt-2 text-sm font-semibold text-ink">{{ message.text }}</p>
+    <div class="mt-3 flex flex-wrap gap-2">
+      {% if pcard.expenses_url %}
+        <a href="{{ pcard.expenses_url }}" class="btn btn-xs border-money/30 bg-surface text-money hover:bg-surface-2">
+          Open Expenses
+        </a>
+      {% endif %}
+    </div>
+  </div>
+{% else %}
+  <div class="chat-bubble w-full max-w-lg sp-bubble-pilot p-3.5 shadow-2xs">
+    <div class="flex items-start gap-2.5">
+      <span aria-hidden="true" class="mt-0.5 grid size-6 shrink-0 place-items-center rounded-lg bg-pilot-tint text-xs text-pilot">
+        {% if pcard and pcard.category == "paid" %}✓{% elif pcard and pcard.category == "request" %}🧾{% else %}✦{% endif %}
+      </span>
+      <div class="min-w-0 flex-1">
+        <p class="text-sm leading-relaxed text-ink">{{ message.text }}</p>
+        {% if pcard and pcard.expenses_url or pcard and pcard.direct_chat_url %}
+          <div class="mt-2.5 flex flex-wrap gap-2">
+            {% if pcard.direct_chat_url %}
+              <a href="{{ pcard.direct_chat_url }}" class="btn btn-xs border-line bg-surface-2 text-ink hover:brightness-95">
+                Open chat
+              </a>
+            {% endif %}
+            {% if pcard.expenses_url %}
+              <a href="{{ pcard.expenses_url }}" class="btn btn-xs border-line bg-surface text-ink hover:bg-surface-2">
+                Open Expenses
+              </a>
+            {% endif %}
+          </div>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+{% endif %}
+{% endwith %}

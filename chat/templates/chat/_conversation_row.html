@@ -1,0 +1,136 @@
+{% load chat_extras money %}
+{% with conv=item.conversation %}
+{% if conv.kind == "group" and conv.group_id %}
+  {% url 'chat:group_detail' conv.group_id as row_url %}
+  {% with title=conv.group.name row_id=conv.group_id row_kind="group" %}
+  <a href="{{ row_url }}"
+     data-conv-row
+     data-conv-id="{{ conv.pk }}"
+     data-kind="group"
+     data-name="{{ title|lower }}"
+     data-unread="{{ item.unread_count }}"
+     data-due="{% if item.has_payment_due or item.has_overdue %}1{% else %}0{% endif %}"
+     class="group relative flex items-center gap-3 rounded-xl px-3 py-2.5 transition {% if active_conv_id == conv.pk %}bg-surface-2 ring-1 ring-line{% else %}hover:bg-surface-2/70{% endif %}">
+    {% if active_conv_id == conv.pk %}
+      <span aria-hidden="true" class="absolute left-0 top-2.5 bottom-2.5 w-1 rounded-r-full bg-brand"></span>
+    {% endif %}
+    <div class="relative shrink-0">
+      <span class="grid size-11 place-items-center rounded-full text-sm font-bold {{ row_id|avatar_palette }}">
+        {{ title|slice:":1"|upper|default:"G" }}
+      </span>
+      {% if item.has_overdue %}
+        <span title="Overdue share in this group" class="absolute -bottom-0.5 -right-0.5 size-3 rounded-full bg-danger ring-2 ring-surface"></span>
+      {% endif %}
+    </div>
+    <div class="min-w-0 flex-1">
+      <div class="flex items-baseline justify-between gap-2">
+        <span class="truncate text-sm font-semibold text-ink">{{ title }}</span>
+        {% if item.last_message %}
+          <span data-row-time class="shrink-0 text-[11px] tabular-nums {% if item.unread_count %}font-semibold text-brand{% else %}text-ink-muted{% endif %}">
+            {{ item.last_message.created_at|short_rel_time }}
+          </span>
+        {% endif %}
+      </div>
+      <div class="mt-0.5 flex items-center justify-between gap-2">
+        <p class="truncate text-xs text-ink-muted">
+          {% if item.last_message %}
+            {% if item.last_message.kind == "payment_request" %}
+              💳 Payment request
+            {% elif item.last_message.kind == "reminder" %}
+              ⏰ Payment reminder
+            {% elif item.last_message.kind == "proof_result" %}
+              ✓ Payment update
+            {% elif item.last_message.kind == "pilot" %}
+              ✦ Pilot update
+            {% else %}
+              {% if item.last_message.sender_id == request.user.pk %}You: {% elif item.last_message.sender %}{{ item.last_message.sender.first_name|default:item.last_message.sender.username }}: {% endif %}{{ item.last_message.text|truncatechars:42 }}
+            {% endif %}
+          {% else %}
+            {{ conv.group.get_payment_mode_display }} group · Say hi
+          {% endif %}
+        </p>
+        <div class="flex shrink-0 items-center gap-1.5">
+          {% if item.has_overdue %}
+            <span class="rounded-full bg-danger/15 px-1.5 py-0.5 text-[10px] font-semibold text-danger">Overdue</span>
+          {% elif item.has_payment_due %}
+            <span class="rounded-full bg-warn/15 px-1.5 py-0.5 text-[10px] font-semibold text-warn">Due</span>
+          {% endif %}
+          {% if item.unread_count %}
+            <span class="grid min-w-5 h-5 place-items-center rounded-full sp-btn-primary px-1.5 text-[11px] font-bold tabular-nums">
+              {{ item.unread_count }}
+            </span>
+          {% endif %}
+        </div>
+      </div>
+    </div>
+  </a>
+  {% endwith %}
+{% else %}
+  {% url 'chat:chat_detail' conv.pk as row_url %}
+  {% with peer=item.other_user %}
+  {% with title=peer.first_name|default:peer.username %}
+  <a href="{{ row_url }}"
+     data-conv-row
+     data-conv-id="{{ conv.pk }}"
+     data-kind="direct"
+     data-name="{{ title|lower }}"
+     data-unread="{{ item.unread_count }}"
+     data-due="{% if item.has_payment_due or item.has_overdue %}1{% else %}0{% endif %}"
+     class="group relative flex items-center gap-3 rounded-xl px-3 py-2.5 transition {% if active_conv_id == conv.pk %}bg-surface-2 ring-1 ring-line{% else %}hover:bg-surface-2/70{% endif %}">
+    {% if active_conv_id == conv.pk %}
+      <span aria-hidden="true" class="absolute left-0 top-2.5 bottom-2.5 w-1 rounded-r-full bg-brand"></span>
+    {% endif %}
+    <div class="relative shrink-0">
+      <span class="grid size-11 place-items-center rounded-full text-sm font-bold {{ peer.pk|default:conv.pk|avatar_palette }}">
+        {{ title|slice:":1"|upper|default:"?" }}
+      </span>
+      {% if item.has_overdue %}
+        <span title="Overdue payment" class="absolute -bottom-0.5 -right-0.5 size-3 rounded-full bg-danger ring-2 ring-surface"></span>
+      {% endif %}
+    </div>
+    <div class="min-w-0 flex-1">
+      <div class="flex items-baseline justify-between gap-2">
+        <span class="truncate text-sm font-semibold text-ink">{{ title }}</span>
+        {% if item.last_message %}
+          <span data-row-time class="shrink-0 text-[11px] tabular-nums {% if item.unread_count %}font-semibold text-brand{% else %}text-ink-muted{% endif %}">
+            {{ item.last_message.created_at|short_rel_time }}
+          </span>
+        {% endif %}
+      </div>
+      <div class="mt-0.5 flex items-center justify-between gap-2">
+        <p class="truncate text-xs text-ink-muted">
+          {% if item.last_message %}
+            {% if item.last_message.kind == "payment_request" %}
+              💳 Payment request
+            {% elif item.last_message.kind == "reminder" %}
+              ⏰ Payment reminder
+            {% elif item.last_message.kind == "proof_result" %}
+              ✓ Payment update
+            {% elif item.last_message.kind == "pilot" %}
+              ✦ Pilot update
+            {% else %}
+              {% if item.last_message.sender_id == request.user.pk %}You: {% endif %}{{ item.last_message.text|truncatechars:42 }}
+            {% endif %}
+          {% else %}
+            Direct chat
+          {% endif %}
+        </p>
+        <div class="flex shrink-0 items-center gap-1.5">
+          {% if item.peer_net_paise > 0 %}
+            <span class="rounded-full bg-money/15 px-1.5 py-0.5 text-[10px] font-semibold text-money tabular-nums">Owes {{ item.peer_net_paise|rupees }}</span>
+          {% elif item.peer_net_paise < 0 %}
+            <span class="rounded-full {% if item.has_overdue %}bg-danger/15 text-danger{% else %}bg-warn/15 text-warn{% endif %} px-1.5 py-0.5 text-[10px] font-semibold tabular-nums">You owe {{ item.peer_net_paise|abs_int|rupees }}</span>
+          {% endif %}
+          {% if item.unread_count %}
+            <span class="grid min-w-5 h-5 place-items-center rounded-full sp-btn-primary px-1.5 text-[11px] font-bold tabular-nums">
+              {{ item.unread_count }}
+            </span>
+          {% endif %}
+        </div>
+      </div>
+    </div>
+  </a>
+  {% endwith %}
+  {% endwith %}
+{% endif %}
+{% endwith %}

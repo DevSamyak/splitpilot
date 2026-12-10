@@ -16,6 +16,9 @@ class ConversationSummary:
     last_message: Message | None
     unread_count: int
     other_user: User | None = None
+    has_overdue: bool = False
+    has_payment_due: bool = False
+    peer_net_paise: int = 0
 
 
 @dataclass(frozen=True)
@@ -139,16 +142,73 @@ def conversations_for_user(user: User) -> list[ConversationSummary]:
         ):
             other_users[peer.conversation_id] = peer.user
 
-    entries = [
-        ConversationSummary(
-            conversation=cm.conversation,
-            membership=cm,
-            last_message=last_msgs.get(cm.latest_msg_id) if cm.latest_msg_id else None,
-            unread_count=unread_map.get(cm.conversation_id, 0),
-            other_user=other_users.get(cm.conversation_id),
+    # Live payment due / overdue indicators across groups & peers without hardcoding status in Message.
+    from expenses.clock import now as group_now
+    from expenses.models import Expense, ExpenseShare
+
+    group_overdue: set[int] = set()
+    group_due: set[int] = set()
+    peer_overdue: set[int] = set()
+    peer_net_paise: dict[int, int] = {}
+    peer_has_due: set[int] = set()
+    group_now_cache: dict[int, object] = {}
+
+    open_shares = (
+        ExpenseShare.objects.filter(
+            expense__status=Expense.Status.OPEN,
+            status__in=[ExpenseShare.Status.PENDING, ExpenseShare.Status.AWAITING_REVIEW],
         )
-        for cm in cms
-    ]
+        .filter(Q(member__user=user) | Q(expense__payer__user=user))
+        .select_related("expense", "expense__group", "expense__payer", "member")
+    )
+    for share in open_shares:
+        gid = share.expense.group_id
+        if gid not in group_now_cache:
+            group_now_cache[gid] = group_now(share.expense.group)
+        is_overdue = share.is_overdue(group_now_cache[gid])
+        group_due.add(gid)
+        if is_overdue:
+            group_overdue.add(gid)
+
+        if share.expense.payer.user_id == user.pk:
+            peer_uid = share.member.user_id
+            peer_net_paise[peer_uid] = peer_net_paise.get(peer_uid, 0) + share.amount_paise
+        else:
+            peer_uid = share.expense.payer.user_id
+            peer_net_paise[peer_uid] = peer_net_paise.get(peer_uid, 0) - share.amount_paise
+        peer_has_due.add(peer_uid)
+        if is_overdue:
+            peer_overdue.add(peer_uid)
+
+    entries = []
+    for cm in cms:
+        conv = cm.conversation
+        peer_user = other_users.get(cm.conversation_id)
+        if conv.kind == Conversation.Kind.GROUP and conv.group_id:
+            conv_overdue = conv.group_id in group_overdue
+            conv_due = conv.group_id in group_due
+            net_paise = 0
+        elif conv.kind == Conversation.Kind.DIRECT and peer_user is not None:
+            conv_overdue = peer_user.pk in peer_overdue
+            conv_due = peer_user.pk in peer_has_due
+            net_paise = peer_net_paise.get(peer_user.pk, 0)
+        else:
+            conv_overdue = bool(peer_overdue)
+            conv_due = bool(peer_has_due)
+            net_paise = 0
+
+        entries.append(
+            ConversationSummary(
+                conversation=conv,
+                membership=cm,
+                last_message=last_msgs.get(cm.latest_msg_id) if cm.latest_msg_id else None,
+                unread_count=unread_map.get(cm.conversation_id, 0),
+                other_user=peer_user,
+                has_overdue=conv_overdue,
+                has_payment_due=conv_due,
+                peer_net_paise=net_paise,
+            )
+        )
     entries.sort(
         key=lambda item: (
             0 if item.conversation.kind == Conversation.Kind.PILOT else 1,
@@ -183,6 +243,109 @@ def direct_conversation_peer(conversation: Conversation, user: User) -> User | N
         .first()
     )
     return peer_member.user if peer_member is not None else None
+
+
+def direct_peer_read_and_subtitle(conversation: Conversation, user: User) -> tuple[int, str]:
+    """Return peer's read cursor plus a compact relationship/balance subtitle for direct chat headers."""
+    if conversation.kind != Conversation.Kind.DIRECT:
+        return 0, ""
+    peer_cm = (
+        ConversationMember.objects.filter(conversation=conversation)
+        .exclude(user=user)
+        .select_related("user")
+        .first()
+    )
+    if peer_cm is None:
+        return 0, ""
+
+    shared_groups = list(
+        Membership.objects.filter(user=user, group__memberships__user_id=peer_cm.user_id)
+        .select_related("group")
+        .order_by("group__name")
+        .values_list("group__name", flat=True)
+    )
+
+    from expenses.models import Expense, ExpenseShare
+    from expenses.splits import format_rupees
+
+    net_paise = 0
+    for share in (
+        ExpenseShare.objects.filter(
+            expense__status=Expense.Status.OPEN,
+            status__in=[ExpenseShare.Status.PENDING, ExpenseShare.Status.AWAITING_REVIEW],
+        )
+        .filter(
+            Q(expense__payer__user=user, member__user_id=peer_cm.user_id)
+            | Q(expense__payer__user_id=peer_cm.user_id, member__user=user)
+        )
+        .select_related("expense__payer")
+    ):
+        if share.expense.payer.user_id == user.pk:
+            net_paise += share.amount_paise
+        else:
+            net_paise -= share.amount_paise
+
+    parts: list[str] = []
+    if shared_groups:
+        parts.append(f"via {shared_groups[0]}" + (f" +{len(shared_groups) - 1}" if len(shared_groups) > 1 else ""))
+    if net_paise > 0:
+        parts.append(f"owes you {format_rupees(net_paise)}")
+    elif net_paise < 0:
+        parts.append(f"you owe {format_rupees(-net_paise)}")
+    return peer_cm.last_read_message_id, " · ".join(parts)
+
+
+def annotate_thread_messages(
+    msg_list: list[Message],
+    *,
+    viewer_id: int,
+    peer_last_read_id: int = 0,
+    is_direct: bool = False,
+) -> list[Message]:
+    """Attach day-separator labels, consecutive-sender grouping flags, and direct read receipts."""
+    from django.utils import timezone
+    from expenses.clock import ist_timezone
+
+    ist = ist_timezone()
+    today_date = timezone.localtime(timezone.now(), ist).date()
+    plain_kinds = {Message.Kind.TEXT, Message.Kind.PILOT}
+
+    prev_date = None
+    prev_msg = None
+    for idx, msg in enumerate(msg_list):
+        local_dt = timezone.localtime(msg.created_at, ist)
+        msg_date = local_dt.date()
+        if msg_date != prev_date:
+            diff_days = (today_date - msg_date).days
+            if diff_days == 0:
+                msg.day_label = "Today"
+            elif diff_days == 1:
+                msg.day_label = "Yesterday"
+            else:
+                msg.day_label = f"{local_dt.day} {local_dt.strftime('%b')}"
+            prev_date = msg_date
+        else:
+            msg.day_label = ""
+
+        can_group_with_prev = (
+            prev_msg is not None
+            and msg.day_label == ""
+            and msg.sender_id == prev_msg.sender_id
+            and msg.kind in plain_kinds
+            and prev_msg.kind in plain_kinds
+            and (msg.created_at - prev_msg.created_at).total_seconds() <= 120
+        )
+        msg.grouped_with_prev = can_group_with_prev
+        if can_group_with_prev and prev_msg is not None:
+            prev_msg.grouped_with_next = True
+        msg.grouped_with_next = False
+        msg.show_receipt = is_direct and msg.sender_id == viewer_id
+        msg.is_seen_by_peer = bool(
+            msg.show_receipt and peer_last_read_id > 0 and msg.pk <= peer_last_read_id
+        )
+        prev_msg = msg
+
+    return msg_list
 
 
 def display_names_for_conversation(conversation: Conversation) -> dict[int, str]:

@@ -1,0 +1,23 @@
+{% load money %}
+<div class="chat-bubble w-full max-w-md border border-line border-l-[3px] {% if card.share.status == 'paid' %}border-l-money{% else %}border-l-pilot{% endif %} bg-surface p-4 text-ink shadow-2xs"
+     {% if card.share.status == "paid" %}data-confetti-key="proof-res-{{ message.pk }}"{% endif %}>
+  <div class="flex flex-wrap items-start justify-between gap-2">
+    <div class="min-w-0">
+      <p class="text-[11px] font-semibold uppercase tracking-wide text-pilot">
+        Payment receipt · {{ card.expense.group.name }}
+      </p>
+      <h2 class="mt-0.5 text-base font-bold text-ink">{{ card.expense.title }}</h2>
+    </div>
+    <span class="badge badge-sm border-money/30 bg-money/15 text-money">
+      {% if card.outcome == "razorpay" %}Razorpay{% else %}Confirmed{% endif %}
+    </span>
+  </div>
+  <p class="mt-2 text-lg font-bold text-money tabular-nums">{{ card.share.amount_paise|rupees }}</p>
+  <p class="mt-1 text-sm text-ink-muted">{{ message.text }}</p>
+  <div class="mt-3">
+    <a href="{{ card.expenses_url }}"
+       class="btn btn-xs border-line bg-surface text-ink hover:bg-surface-2">
+      Open Expenses
+    </a>
+  </div>
+</div>

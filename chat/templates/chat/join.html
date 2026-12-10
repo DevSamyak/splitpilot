@@ -1,20 +1,20 @@
 {% extends "base.html" %}
 {% block title %}Join group · SplitPilot{% endblock %}
 {% block content %}
-<section class="mx-auto max-w-md rounded-2xl border border-stone-200 bg-white p-6 shadow-sm sm:p-8">
+<section class="mx-auto max-w-md sp-card p-6 shadow-sm sm:p-8">
   <div class="mb-5 flex items-start gap-3.5">
     <div id="avatar-preview" aria-hidden="true"
-         class="grid size-11 shrink-0 place-items-center rounded-full bg-teal-800 text-lg font-semibold text-white shadow-xs">
+         class="grid size-11 shrink-0 place-items-center rounded-full sp-btn-primary text-lg font-semibold shadow-xs">
       {{ form.display_name.value|default:user.first_name|slice:":1"|upper|default:"?" }}
     </div>
     <div class="min-w-0">
-      <h1 class="break-words text-2xl font-semibold tracking-tight text-stone-900 sm:text-3xl">Join {{ group.name }}</h1>
-      <p class="mt-1.5 flex flex-wrap items-center gap-2 text-sm text-stone-600">
+      <h1 class="break-words text-2xl font-semibold tracking-tight text-ink sm:text-3xl">Join {{ group.name }}</h1>
+      <p class="mt-1.5 flex flex-wrap items-center gap-2 text-sm text-ink-muted">
         <span>{{ member_count }} member{{ member_count|pluralize }}</span>
         <span aria-hidden="true">·</span>
-        <span class="badge badge-sm border-stone-200 bg-stone-100 text-stone-800">{{ group.get_payment_mode_display }} payments</span>
+        <span class="badge badge-sm border-line bg-surface-2 text-ink">{{ group.get_payment_mode_display }} payments</span>
       </p>
-      <p class="mt-2 text-xs leading-relaxed text-stone-600">
+      <p class="mt-2 text-xs leading-relaxed text-ink-muted">
         Joining adds you to {{ group.name }}’s group chat, lets you message any member directly from People, and routes payment requests into private 1-on-1 chats.
       </p>
     </div>

@@ -2,7 +2,7 @@
   {% csrf_token %}
 
   {% if form.non_field_errors %}
-    <div role="alert" class="rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-sm text-red-900">
+    <div role="alert" class="rounded-lg border border-danger/30 bg-danger/10 px-3.5 py-2.5 text-sm text-danger">
       {{ form.non_field_errors }}
     </div>
   {% endif %}
@@ -17,16 +17,16 @@
               <input type="radio" name="{{ field.html_name }}" value="{{ choice.data.value }}"
                      id="{{ choice.id_for_label }}" {% if choice.data.selected %}checked{% endif %}
                      class="peer sr-only" required>
-              <div class="flex h-full flex-col justify-between gap-2 rounded-xl border border-stone-300 bg-stone-50/70 p-3.5 transition duration-150 hover:border-stone-400 hover:bg-white peer-checked:border-teal-800 peer-checked:bg-teal-50/70 peer-checked:ring-2 peer-checked:ring-teal-800/20 peer-focus-visible:ring-2 peer-focus-visible:ring-teal-800 active:scale-[0.99]">
+              <div class="flex h-full flex-col justify-between gap-2 rounded-xl border border-line bg-surface-2/70 p-3.5 transition duration-150 hover:border-brand/50 hover:bg-surface peer-checked:border-brand peer-checked:bg-brand/10 peer-checked:ring-2 peer-checked:ring-brand/25 peer-focus-visible:ring-2 peer-focus-visible:ring-brand active:scale-[0.99]">
                 <div class="flex items-center justify-between gap-2">
-                  <span class="font-semibold text-stone-900">{{ choice.choice_label }}</span>
+                  <span class="font-semibold text-ink">{{ choice.choice_label }}</span>
                   {% if choice.data.value == "demo" %}
-                    <span class="badge badge-sm border-teal-800/20 bg-teal-100 text-teal-900">Test Mode</span>
+                    <span class="badge badge-sm border-brand/30 bg-brand/15 text-brand">Test Mode</span>
                   {% else %}
-                    <span class="badge badge-sm border-stone-300 bg-white text-stone-700">UPI / Cash</span>
+                    <span class="badge badge-sm border-line bg-surface text-ink-muted">UPI / Cash</span>
                   {% endif %}
                 </div>
-                <p class="text-xs leading-relaxed text-stone-600">
+                <p class="text-xs leading-relaxed text-ink-muted">
                   {% if choice.data.value == "demo" %}
                     Practice with Razorpay Test Mode links — no real money moves.
                   {% else %}
@@ -50,7 +50,7 @@
     {% endif %}
   {% endfor %}
 
-  <button class="btn w-full border-0 bg-teal-800 text-white shadow-xs transition duration-150 hover:-translate-y-0.5 hover:bg-teal-900 active:scale-[0.98] disabled:opacity-70"
+  <button class="btn w-full sp-btn-primary shadow-xs transition duration-150 hover:-translate-y-0.5 hover:brightness-110 active:scale-[0.98] disabled:opacity-70"
           type="submit">{{ button }}</button>
 </form>
 

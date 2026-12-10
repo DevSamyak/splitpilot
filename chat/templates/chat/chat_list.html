@@ -1,125 +1,50 @@
-{% extends "base.html" %}
+{% extends "chat/shell.html" %}
 {% block title %}Chats · SplitPilot{% endblock %}
-{% block main_layout %}mx-auto max-w-3xl px-4 py-8 sm:px-6 sm:py-10{% endblock %}
-{% block content %}
-<div class="flex flex-wrap items-center justify-between gap-4">
-  <div>
-    <h1 class="text-3xl font-semibold tracking-tight text-stone-900">Chats</h1>
-    <p class="mt-1 text-sm text-stone-600">Your groups, direct chats, and Pilot payment history.</p>
-  </div>
-  <div class="flex flex-wrap items-center gap-2">
-    <a class="btn btn-sm border-stone-300 bg-white text-stone-800 hover:bg-stone-100"
-       href="{% url 'chat:my_chat_link' %}">My chat link</a>
-    <a class="btn btn-sm border-stone-300 bg-white text-stone-800 hover:bg-stone-100"
-       href="{% url 'chat:group_new' %}">Create group</a>
-    <a class="btn btn-sm border-0 bg-teal-800 text-white hover:bg-teal-900"
-       href="{% url 'chat:new_chat' %}">New chat</a>
-  </div>
-</div>
 
-{% if messages %}
-  <div class="mt-4 space-y-2" aria-live="polite">
-    {% for message in messages %}
-      <div role="alert" class="alert rounded-xl border border-stone-200 bg-white px-4 py-3 text-sm text-stone-800">
-        <span>{{ message }}</span>
-      </div>
-    {% endfor %}
-  </div>
-{% endif %}
-
-<section class="mt-6 rounded-xl border border-stone-200 bg-white p-4 shadow-2xs" aria-label="Pilot thread">
-  <a href="{% url 'chat:pilot_thread' %}" class="flex items-center justify-between gap-3">
-    <div class="min-w-0">
-      <div class="flex items-center gap-2">
-        <span class="badge badge-neutral badge-sm">Pilot</span>
-        <strong class="text-base font-semibold text-stone-900">Pilot history &amp; totals</strong>
-      </div>
-      <p class="mt-1 truncate text-sm text-stone-600">
-        {% if pilot_item and pilot_item.last_message %}
-          {{ pilot_item.last_message.text }}
-        {% else %}
-          View what you owe, what is owed to you, and settlement updates.
-        {% endif %}
+{% block shell_main %}
+<div class="flex h-full flex-col items-center justify-center p-8 text-center">
+  <div class="max-w-md space-y-5">
+    <div class="mx-auto grid size-16 place-items-center rounded-2xl sp-av-pilot text-2xl font-bold shadow-md">S</div>
+    <div>
+      <h1 class="text-2xl font-bold tracking-tight text-ink">Welcome to SplitPilot</h1>
+      <p class="mt-2 text-sm leading-relaxed text-ink-muted">
+        Pick a conversation from the left to chat, or open <strong class="font-semibold text-pilot">Pilot</strong> to review balances, open payment requests, and settlement receipts.
       </p>
     </div>
-    {% if pilot_item and pilot_item.unread_count %}
-      <span class="badge border-0 bg-teal-800 text-white tabular-nums">{{ pilot_item.unread_count }}</span>
-    {% endif %}
-  </a>
-</section>
 
-<section class="mt-6" aria-label="Conversations">
-  <ul class="divide-y divide-stone-200 rounded-xl border border-stone-200 bg-white shadow-2xs">
-    {% for item in chat_items %}
-      <li>
-        <a href="{% if item.conversation.kind == 'group' and item.conversation.group_id %}{% url 'chat:group_detail' item.conversation.group_id %}{% else %}{% url 'chat:chat_detail' item.conversation.pk %}{% endif %}"
-           class="flex items-center justify-between gap-3 px-4 py-3.5 transition hover:bg-stone-50">
-          <div class="min-w-0">
-            <div class="flex flex-wrap items-center gap-2">
-              <strong class="truncate text-base font-semibold text-stone-900">
-                {% if item.conversation.kind == "group" and item.conversation.group %}
-                  {{ item.conversation.group.name }}
-                {% elif item.other_user %}
-                  {% if item.other_user.first_name %}{{ item.other_user.first_name }}{% else %}{{ item.other_user.username }}{% endif %}
-                {% else %}
-                  Direct chat
-                {% endif %}
-              </strong>
-              <span class="badge badge-xs border-stone-200 bg-stone-100 text-stone-700">
-                {% if item.conversation.kind == "group" %}Group{% else %}Direct{% endif %}
-              </span>
-            </div>
-            <p class="mt-1 truncate text-sm text-stone-600">
-              {% if item.last_message %}
-                {{ item.last_message.text }}
-              {% else %}
-                No messages yet.
-              {% endif %}
-            </p>
-          </div>
-          {% if item.unread_count %}
-            <span class="badge border-0 bg-teal-800 text-white tabular-nums">{{ item.unread_count }}</span>
-          {% endif %}
-        </a>
-      </li>
-    {% empty %}
-      <li class="p-6 text-center text-sm text-stone-600">
-        No chats yet. Create a group or start a direct chat from People or your personal chat link.
-      </li>
-    {% endfor %}
-  </ul>
-</section>
-
-<section class="mt-6 rounded-xl border border-stone-200 bg-white p-4 shadow-2xs" aria-label="My chat link">
-  <div class="flex flex-wrap items-center justify-between gap-2">
-    <div>
-      <h2 class="text-sm font-semibold text-stone-900">My chat link</h2>
-      <p class="text-xs text-stone-600">Share this link so someone can open a direct chat with you.</p>
+    <div class="flex flex-wrap justify-center gap-2.5">
+      <a href="{% url 'chat:new_chat' %}" class="btn btn-sm sp-btn-primary shadow-2xs hover:brightness-110">
+        Start a chat
+      </a>
+      <a href="{% url 'chat:group_new' %}" class="btn btn-sm border-line bg-surface text-ink hover:bg-surface-2">
+        Create group
+      </a>
+      <a href="{% url 'chat:pilot_thread' %}" class="btn btn-sm border-pilot/30 bg-pilot-tint text-pilot hover:opacity-90">
+        Open Pilot
+      </a>
+      <a href="{% url 'chat:my_chat_link' %}" class="btn btn-sm border-line bg-surface text-ink hover:bg-surface-2">
+        My personal chat link
+      </a>
     </div>
-    <a href="{% url 'chat:my_chat_link' %}" class="text-xs font-medium text-teal-800 underline">Manage &amp; regenerate</a>
-  </div>
-  <div class="mt-3 flex items-center gap-2">
-    <input id="my-connect-url" readonly value="{{ connect_url }}"
-           class="input input-bordered input-sm min-w-0 flex-1 border-stone-300 bg-stone-50 text-xs">
-    <button id="copy-connect-btn" type="button"
-            class="btn btn-sm border-stone-300 bg-white text-stone-800 hover:bg-stone-100">Copy</button>
-  </div>
-</section>
 
-<script>
-  const copyConnectBtn = document.getElementById("copy-connect-btn");
-  if (copyConnectBtn) {
-    copyConnectBtn.addEventListener("click", async () => {
-      const input = document.getElementById("my-connect-url");
-      try {
-        await navigator.clipboard.writeText(input.value);
-        copyConnectBtn.textContent = "Copied!";
-      } catch {
-        input.select();
-        copyConnectBtn.textContent = "Selected";
-      }
-      setTimeout(() => { copyConnectBtn.textContent = "Copy"; }, 2000);
-    });
-  }
-</script>
+    {% if connect_url %}
+      <div class="sp-card p-4 text-left">
+        <p class="text-xs font-semibold uppercase tracking-wide text-ink-muted">Quick share link</p>
+        <p class="mt-1 text-xs text-ink-muted">Anyone with this link can open a direct chat with you.</p>
+        <div class="mt-2.5 flex items-center gap-2">
+          <input id="desktop-connect-link" readonly value="{{ connect_url }}"
+                 class="input input-sm input-bordered min-w-0 flex-1 border-line bg-surface-2 text-xs text-ink">
+          <button type="button"
+                  data-copy-target="#desktop-connect-link"
+                  data-copy-status="#desktop-connect-status"
+                  data-copy-default="Copy link"
+                  class="btn btn-sm shrink-0 border-line bg-surface text-ink hover:bg-surface-2">
+            Copy link
+          </button>
+        </div>
+        <p id="desktop-connect-status" class="mt-1.5 min-h-[1rem] text-xs font-medium text-brand" aria-live="polite"></p>
+      </div>
+    {% endif %}
+  </div>
+</div>
 {% endblock %}

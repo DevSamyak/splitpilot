@@ -1,0 +1,136 @@
+{% load chat_extras %}
+<aside aria-label="Conversations"
+       class="flex h-full min-h-0 flex-col border-r border-line bg-surface">
+  <!-- Top brand & quick actions -->
+  <div class="flex shrink-0 items-center justify-between gap-2 border-b border-line px-4 py-3">
+    <a href="{% url 'chat:chat_list' %}" class="inline-flex min-w-0 items-center gap-2.5 rounded-lg transition active:scale-[0.98]">
+      <span aria-hidden="true" class="grid size-9 shrink-0 place-items-center rounded-xl sp-btn-primary text-sm font-bold shadow-2xs">S</span>
+      <div class="min-w-0">
+        <span class="block truncate text-base font-bold tracking-tight text-ink">SplitPilot</span>
+      </div>
+    </a>
+    <div class="flex shrink-0 items-center gap-1.5">
+      <a href="{% url 'chat:new_chat' %}"
+         title="New direct chat"
+         aria-label="New direct chat"
+         class="grid size-10 place-items-center rounded-xl border border-line bg-surface text-ink transition hover:bg-surface-2 active:scale-[0.96]">
+        <svg class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+      </a>
+      <button type="button"
+              data-theme-toggle
+              aria-label="Switch theme"
+              title="Toggle light/dark theme"
+              class="grid size-10 place-items-center rounded-xl border border-line bg-surface text-ink-muted transition hover:bg-surface-2 hover:text-ink active:scale-[0.96]">
+        <svg data-theme-icon-sun class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+        <svg data-theme-icon-moon class="hidden size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
+      </button>
+      <div class="dropdown dropdown-end">
+        <button type="button"
+                tabindex="0"
+                aria-label="Account menu"
+                class="flex size-10 items-center justify-center rounded-xl border border-line bg-surface-2 transition hover:brightness-95 active:scale-[0.96]">
+          <span class="grid size-7 place-items-center rounded-full text-xs font-bold {{ user.pk|avatar_palette }}">
+            {{ user.first_name|slice:":1"|upper|default:user.username|slice:":1"|upper }}
+          </span>
+        </button>
+        <ul tabindex="0"
+            class="menu dropdown-content z-30 mt-2 w-56 rounded-2xl border border-line bg-surface p-2 text-sm text-ink shadow-xl">
+          <li class="px-3 py-1.5">
+            <div class="block pointer-events-none">
+              <p class="truncate font-semibold text-ink">{{ user.first_name|default:user.username }}</p>
+              <p class="truncate text-xs text-ink-muted">@{{ user.username }}</p>
+            </div>
+          </li>
+          <div class="my-1 border-t border-line"></div>
+          <li><a href="{% url 'chat:group_list' %}" class="rounded-lg">Groups</a></li>
+          <li><a href="{% url 'chat:group_new' %}" class="rounded-lg">Create group</a></li>
+          <li><a href="{% url 'chat:my_chat_link' %}" class="rounded-lg">My personal link</a></li>
+          <li><a href="{% url 'home' %}" class="rounded-lg">About SplitPilot</a></li>
+          <div class="my-1 border-t border-line"></div>
+          <li>
+            <form method="post" action="{% url 'logout' %}" class="w-full p-0">
+              {% csrf_token %}
+              <button type="submit" class="w-full rounded-lg px-3 py-2 text-left font-medium text-danger hover:bg-surface-2">
+                Log out
+              </button>
+            </form>
+          </li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <!-- Search + Filter chips -->
+  <div class="shrink-0 space-y-2.5 border-b border-line px-3.5 py-2.5">
+    <label class="relative block">
+      <span class="sr-only">Search chats</span>
+      <svg class="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-ink-muted" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+      <input id="sidebar-search"
+             type="search"
+             placeholder="Search chats or people…"
+             autocomplete="off"
+             class="input input-sm h-9 w-full rounded-xl border-line bg-surface-2 pl-9 text-sm text-ink placeholder:text-ink-muted focus:border-brand focus:bg-surface focus:outline-none">
+    </label>
+    <div class="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+      <button type="button" data-sidebar-filter="all" aria-pressed="true"
+              class="shrink-0 rounded-full sp-btn-primary px-3 py-1 text-xs font-semibold transition">All</button>
+      <button type="button" data-sidebar-filter="unread" aria-pressed="false"
+              class="shrink-0 rounded-full bg-surface-2 px-3 py-1 text-xs font-medium text-ink-muted transition hover:text-ink">Unread</button>
+      <button type="button" data-sidebar-filter="groups" aria-pressed="false"
+              class="shrink-0 rounded-full bg-surface-2 px-3 py-1 text-xs font-medium text-ink-muted transition hover:text-ink">Groups</button>
+      <button type="button" data-sidebar-filter="people" aria-pressed="false"
+              class="shrink-0 rounded-full bg-surface-2 px-3 py-1 text-xs font-medium text-ink-muted transition hover:text-ink">People</button>
+      <button type="button" data-sidebar-filter="due" aria-pressed="false"
+              class="shrink-0 rounded-full bg-surface-2 px-3 py-1 text-xs font-medium text-ink-muted transition hover:text-ink">Payments due</button>
+    </div>
+  </div>
+
+  <!-- Pinned Pilot + Scrollable Conversation List -->
+  <div class="min-h-0 flex-1 overflow-y-auto px-2.5 py-2.5 space-y-1">
+    <a href="{% url 'chat:pilot_thread' %}"
+       class="sp-pilot-row relative flex items-center gap-3 rounded-xl border border-pilot/25 px-3 py-2.5 transition hover:brightness-97 {% if active_nav == 'pilot' %}ring-2 ring-pilot/50{% endif %}">
+      <span aria-hidden="true" class="grid size-11 shrink-0 place-items-center rounded-full sp-av-pilot text-sm font-bold shadow-2xs">P</span>
+      <div class="min-w-0 flex-1">
+        <div class="flex items-center justify-between gap-2">
+          <span class="truncate text-sm font-bold text-ink">Pilot</span>
+          {% if shell_pilot_item and shell_pilot_item.last_message %}
+            <span class="shrink-0 text-[11px] text-ink-muted tabular-nums">{{ shell_pilot_item.last_message.created_at|short_rel_time }}</span>
+          {% endif %}
+        </div>
+        <div class="mt-0.5 flex items-center justify-between gap-2">
+          <p class="truncate text-xs text-ink-muted">
+            {% if shell_pilot_item and shell_pilot_item.unread_count %}
+              {{ shell_pilot_item.unread_count }} new update{{ shell_pilot_item.unread_count|pluralize }}
+            {% else %}
+              Open requests &amp; receipts
+            {% endif %}
+          </p>
+          <span data-pilot-badge
+                {% if not shell_pilot_item or not shell_pilot_item.unread_count %}hidden{% endif %}
+                class="grid min-w-5 h-5 shrink-0 place-items-center rounded-full bg-pilot px-1.5 text-[11px] font-bold text-white tabular-nums">
+            {{ shell_pilot_item.unread_count|default:0 }}
+          </span>
+        </div>
+      </div>
+    </a>
+
+    {% for item in shell_chat_items %}
+      {% include "chat/_conversation_row.html" %}
+    {% empty %}
+      <div class="mx-1 mt-4 rounded-2xl border border-dashed border-line bg-surface-2/50 p-5 text-center">
+        <p class="text-sm font-semibold text-ink">No chats yet</p>
+        <p class="mt-1 text-xs leading-relaxed text-ink-muted">
+          Create or join a group, or start a direct chat with a groupmate.
+        </p>
+        <div class="mt-3.5 flex flex-wrap justify-center gap-2">
+          <a href="{% url 'chat:group_new' %}" class="btn btn-xs sp-btn-primary">New group</a>
+          <a href="{% url 'chat:new_chat' %}" class="btn btn-xs border-line bg-surface text-ink">Start a chat</a>
+        </div>
+      </div>
+    {% endfor %}
+
+    <div id="sidebar-filter-empty" hidden class="mx-1 mt-4 rounded-2xl border border-dashed border-line p-5 text-center text-xs text-ink-muted">
+      No matching chats for this filter.
+    </div>
+  </div>
+</aside>

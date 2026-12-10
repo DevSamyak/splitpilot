@@ -1,0 +1,23 @@
+<div class="chat-bubble w-full max-w-md border border-line border-l-[3px] border-l-warn bg-surface p-4 text-ink shadow-2xs">
+  <div class="flex flex-wrap items-start justify-between gap-2">
+    <div class="min-w-0">
+      <p class="text-[11px] font-semibold uppercase tracking-wide text-warn">
+        Payment screenshot
+      </p>
+      <p class="mt-0.5 text-sm font-medium text-ink">{{ message.text }}</p>
+    </div>
+    <span class="badge badge-sm border-warn/30 bg-warn/15 text-warn">Awaiting review</span>
+  </div>
+  {% if message.attachment and conversation %}
+    <button type="button"
+            data-lightbox-src="{% url 'chat:chat_attachment' conversation.pk message.pk %}"
+            data-lightbox-alt="Payment screenshot attachment"
+            class="mt-3 block rounded-xl border border-line bg-surface-2 p-1.5">
+      <img src="{% url 'chat:chat_attachment' conversation.pk message.pk %}"
+           alt="Payment screenshot attachment"
+           loading="lazy"
+           class="max-h-48 rounded-lg">
+    </button>
+  {% endif %}
+  <p class="mt-2 text-[11px] text-ink-muted">Screenshot verification actions open in Phase 6.</p>
+</div>

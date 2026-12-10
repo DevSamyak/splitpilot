@@ -1,69 +1,36 @@
-{% extends "base.html" %}
+{% extends "chat/shell.html" %}
+{% load static %}
 {% block title %}{{ group.name }} · SplitPilot{% endblock %}
-{% block page_layout %}flex h-dvh flex-col{% endblock %}
-{% block main_layout %}mx-auto flex min-h-0 w-full max-w-3xl flex-1 flex-col border-x border-stone-200 bg-white shadow-2xs{% endblock %}
-{% block content %}
-{% include "chat/_group_header.html" %}
+{% block extra_scripts %}<script defer src="{% static 'js/chat.js' %}"></script>{% endblock %}
 
-<section id="chat-history" aria-label="Chat history" tabindex="0"
-         class="min-h-0 flex-1 overflow-y-auto overscroll-contain bg-stone-50 px-4 py-4">
-  <p id="empty-chat" class="py-8 text-center text-sm text-stone-600">No messages yet. Say hello to start splitting.</p>
-  {% include "chat/_message_list.html" %}
-</section>
+{% block shell_main %}
+  {% include "chat/_group_header.html" %}
 
-{% url 'chat:messages' group.pk as group_send_url %}
-{% include "chat/_composer.html" with post_url=group_send_url placeholder_name=group.name %}
-{% include "chat/_members_dialog.html" %}
+  <div class="relative min-h-0 flex-1">
+    <section id="chat-history" aria-label="Chat history" tabindex="0"
+             class="h-full overflow-y-auto overscroll-contain bg-canvas px-3 py-4 sm:px-5">
+      {% if not chat_messages %}
+        <p id="empty-chat" class="py-10 text-center text-sm text-ink-muted">
+          No messages yet. Say hello to start the chat.
+        </p>
+      {% endif %}
+      {% include "chat/_message_list.html" %}
+      <div id="optimistic-messages" class="space-y-1"></div>
+    </section>
 
-<script>
-  const historyPanel = document.getElementById("chat-history");
-  for (const item of historyPanel.querySelectorAll("[data-message-id]")) {
-    item.dataset.initial = "1";
-  }
-  historyPanel.scrollTop = historyPanel.scrollHeight;
+    <button id="jump-latest"
+            type="button"
+            hidden
+            class="btn btn-sm sp-btn-primary fixed right-4 bottom-20 z-20 rounded-full shadow-lg lg:right-6 lg:bottom-20">
+      ↓ <span data-jump-count>1</span> new
+    </button>
+  </div>
 
-  let followMessages = true;
-  historyPanel.addEventListener("htmx:beforeSwap", () => {
-    followMessages = historyPanel.scrollHeight - historyPanel.scrollTop - historyPanel.clientHeight < 48;
-  });
-  historyPanel.addEventListener("htmx:afterSwap", () => {
-    if (followMessages) historyPanel.scrollTop = historyPanel.scrollHeight;
-  });
+  {% url 'chat:messages' group.pk as group_messages_url %}
+  {% include "chat/_composer.html" with post_url=group_messages_url placeholder_name=group.name %}
+  {% include "chat/_members_dialog.html" %}
+{% endblock %}
 
-  const composer = document.getElementById("composer");
-  const draft = composer.elements.text;
-  const charCount = document.getElementById("char-count");
-  const isDesktop = window.matchMedia("(pointer: fine)");
-
-  function syncComposer() {
-    draft.style.height = "auto";
-    draft.style.height = `${Math.min(draft.scrollHeight, 128)}px`;
-    const length = draft.value.length;
-    if (length >= 400) {
-      charCount.hidden = false;
-      charCount.textContent = `${length}/500`;
-      charCount.classList.toggle("text-red-700", length >= 480);
-      charCount.classList.toggle("text-stone-500", length < 480);
-    } else {
-      charCount.hidden = true;
-    }
-  }
-
-  draft.addEventListener("input", syncComposer);
-  draft.addEventListener("keydown", event => {
-    if (event.key === "Enter" && !event.shiftKey && !event.isComposing && isDesktop.matches) {
-      event.preventDefault();
-      if (draft.value.trim()) composer.requestSubmit();
-    }
-  });
-
-  let submittedText;
-  composer.addEventListener("htmx:beforeRequest", () => { submittedText = draft.value; });
-  composer.addEventListener("htmx:afterRequest", event => {
-    if (event.detail.successful && draft.value === submittedText) {
-      composer.reset();
-      syncComposer();
-    }
-  });
-</script>
+{% block shell_drawer %}
+  {% include "chat/_group_info_drawer.html" %}
 {% endblock %}

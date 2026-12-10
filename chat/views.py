@@ -10,14 +10,16 @@ from django.views.decorators.http import require_GET, require_http_methods, requ
 from accounts.models import User
 from accounts.services import regenerate_connect_token
 from expenses.models import Expense, ExpenseShare
-from expenses.selectors import attach_conversation_cards, pilot_summary_for_user
+from expenses.selectors import attach_conversation_cards, attach_pilot_cards, pilot_summary_for_user
 from .forms import GroupForm, JoinForm, UpiIdForm
 from .models import Conversation, Group, Message
 from .selectors import (
+    annotate_thread_messages,
     chat_summary_for_user,
     conversation_for_user_or_404,
     conversations_for_user,
     direct_conversation_peer,
+    direct_peer_read_and_subtitle,
     display_names_for_conversation,
     get_membership_or_404,
     group_conversation_or_404,
@@ -115,6 +117,9 @@ def chat_list(request):
             "chat_items": chat_items,
             "pilot_item": pilot_item,
             "connect_url": connect_url,
+            "active_nav": "chats",
+            "hide_mobile_tabs": False,
+            "show_mobile_sidebar": True,
         },
     )
 
@@ -136,7 +141,15 @@ def new_chat(request):
             return HttpResponseBadRequest(str(exc), content_type="text/plain")
         return redirect("chat:chat_detail", conversation_id=conv.pk)
 
-    return render(request, "chat/new_chat.html", {"people": people_for_user(request.user)})
+    return render(
+        request,
+        "chat/new_chat.html",
+        {
+            "people": people_for_user(request.user),
+            "active_nav": "chats",
+            "hide_mobile_tabs": False,
+        },
+    )
 
 
 @login_required
@@ -158,6 +171,13 @@ def chat_detail(request, conversation_id: int):
     attach_conversation_cards(viewer=request.user, conversation=conv, messages=chat_messages)
 
     peer = direct_conversation_peer(conv, request.user)
+    peer_last_read_id, peer_subtitle = direct_peer_read_and_subtitle(conv, request.user)
+    annotate_thread_messages(
+        chat_messages,
+        viewer_id=request.user.pk,
+        peer_last_read_id=peer_last_read_id,
+        is_direct=(conv.kind == Conversation.Kind.DIRECT),
+    )
     display_names = display_names_for_conversation(conv)
     if conv.kind == Conversation.Kind.GROUP and conv.group:
         chat_title = conv.group.name
@@ -172,9 +192,17 @@ def chat_detail(request, conversation_id: int):
             "conversation": conv,
             "chat_messages": chat_messages,
             "peer": peer,
+            "peer_subtitle": peer_subtitle,
+            "peer_last_read_id": peer_last_read_id,
             "chat_title": chat_title,
             "display_names": display_names,
             "group": conv.group,
+            "active_nav": "chats",
+            "active_conv_id": conv.pk,
+            "hide_mobile_tabs": True,
+            "active_expenses_url": (
+                reverse("expenses:dashboard", args=[conv.group_id]) if conv.group_id else ""
+            ),
         },
     )
 
@@ -189,6 +217,13 @@ def chat_messages(request, conversation_id: int):
         return HttpResponse(status=204)
     mark_conversation_read(conversation=conv, user=request.user, up_to_id=new_messages[-1].pk)
     attach_conversation_cards(viewer=request.user, conversation=conv, messages=new_messages)
+    peer_last_read_id, _ = direct_peer_read_and_subtitle(conv, request.user)
+    annotate_thread_messages(
+        new_messages,
+        viewer_id=request.user.pk,
+        peer_last_read_id=peer_last_read_id,
+        is_direct=(conv.kind == Conversation.Kind.DIRECT),
+    )
     return render(
         request,
         "chat/_message_list.html",
@@ -197,6 +232,7 @@ def chat_messages(request, conversation_id: int):
             "chat_messages": new_messages,
             "display_names": display_names_for_conversation(conv),
             "group": conv.group,
+            "is_poll_append": True,
         },
     )
 
@@ -264,7 +300,15 @@ def my_chat_link(request):
     connect_url = request.build_absolute_uri(
         reverse("chat:connect_link", args=[request.user.connect_token])
     )
-    return render(request, "chat/my_chat_link.html", {"connect_url": connect_url})
+    return render(
+        request,
+        "chat/my_chat_link.html",
+        {
+            "connect_url": connect_url,
+            "active_nav": "me",
+            "hide_mobile_tabs": False,
+        },
+    )
 
 
 @login_required
@@ -274,6 +318,8 @@ def pilot_thread(request):
     pilot_msgs = conversation_messages(conv)
     if pilot_msgs:
         mark_conversation_read(conversation=conv, user=request.user, up_to_id=pilot_msgs[-1].pk)
+    annotate_thread_messages(pilot_msgs, viewer_id=request.user.pk)
+    attach_pilot_cards(viewer=request.user, messages=pilot_msgs)
     summary = pilot_summary_for_user(request.user)
     return render(
         request,
@@ -283,6 +329,9 @@ def pilot_thread(request):
             "pilot_messages": pilot_msgs,
             "display_names": {request.user.pk: request.user.first_name or request.user.username},
             "summary": summary,
+            "active_nav": "pilot",
+            "active_conv_id": conv.pk,
+            "hide_mobile_tabs": False,
         },
     )
 
@@ -296,6 +345,8 @@ def pilot_messages(request):
     if not new_messages:
         return HttpResponse(status=204)
     mark_conversation_read(conversation=conv, user=request.user, up_to_id=new_messages[-1].pk)
+    annotate_thread_messages(new_messages, viewer_id=request.user.pk)
+    attach_pilot_cards(viewer=request.user, messages=new_messages)
     return render(
         request,
         "chat/_message_list.html",
@@ -303,6 +354,7 @@ def pilot_messages(request):
             "conversation": conv,
             "chat_messages": new_messages,
             "display_names": {request.user.pk: request.user.first_name or request.user.username},
+            "is_poll_append": True,
         },
     )
 
@@ -317,7 +369,15 @@ def pilot_redirect(request, group_id: int):
 @login_required
 @require_GET
 def group_list(request):
-    return render(request, "chat/group_list.html", {"groups": groups_for_user(request.user)})
+    return render(
+        request,
+        "chat/group_list.html",
+        {
+            "groups": groups_for_user(request.user),
+            "active_nav": "groups",
+            "hide_mobile_tabs": False,
+        },
+    )
 
 
 @login_required
@@ -330,7 +390,11 @@ def group_new(request):
     if form.is_valid():
         group = create_group(user=request.user, **form.cleaned_data)
         return redirect("chat:group_detail", group_id=group.pk)
-    return render(request, "chat/group_form.html", {"form": form})
+    return render(
+        request,
+        "chat/group_form.html",
+        {"form": form, "active_nav": "groups", "hide_mobile_tabs": False},
+    )
 
 
 @login_required
@@ -364,12 +428,17 @@ def group_detail(request, group_id):
     chat_messages = conversation_messages(conv)
     if chat_messages:
         mark_conversation_read(conversation=conv, user=request.user, up_to_id=chat_messages[-1].pk)
+    annotate_thread_messages(chat_messages, viewer_id=request.user.pk)
     context = _group_shell_context(
         request,
         member,
         conv,
         chat_messages=chat_messages,
         active_tab="chat",
+        active_nav="chats",
+        active_conv_id=conv.pk,
+        hide_mobile_tabs=True,
+        active_expenses_url=reverse("expenses:dashboard", args=[group_id]),
     )
     return render(request, "chat/group_detail.html", context)
 
@@ -406,14 +475,20 @@ def update_upi(request, group_id):
                 "upi_saved": False,
             },
         )
+    error_msgs = list(group_messages(member.group))
+    annotate_thread_messages(error_msgs, viewer_id=request.user.pk)
     context = _group_shell_context(
         request,
         member,
         conv,
-        chat_messages=group_messages(member.group),
+        chat_messages=error_msgs,
         upi_form=form,
         open_members_dialog=True,
         active_tab="chat",
+        active_nav="chats",
+        active_conv_id=conv.pk,
+        hide_mobile_tabs=True,
+        active_expenses_url=reverse("expenses:dashboard", args=[group_id]),
     )
     return render(request, "chat/group_detail.html", context)
 
@@ -438,6 +513,7 @@ def messages(request, group_id):
     if not new_messages:
         return HttpResponse(status=204)
     mark_conversation_read(conversation=conv, user=request.user, up_to_id=new_messages[-1].pk)
+    annotate_thread_messages(new_messages, viewer_id=request.user.pk)
     display_names = {
         m.user_id: m.display_name
         for m in member.group.memberships.only("user_id", "display_name")
@@ -451,5 +527,6 @@ def messages(request, group_id):
             "display_names": display_names,
             "group": member.group,
             "member": member,
+            "is_poll_append": True,
         },
     )
