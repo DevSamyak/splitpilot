@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import datetime
 import uuid
 
 from django.core.exceptions import ValidationError
@@ -12,6 +12,13 @@ def expense_qr_upload_to(instance: "Expense", filename: str) -> str:
     return f"expenses/qr/group_{instance.group_id}/{uuid.uuid4().hex}.{ext}"
 
 
+def draft_qr_upload_to(instance: "ExpenseDraft", filename: str) -> str:
+    ext = filename.rsplit(".", 1)[-1].lower() if "." in filename else "png"
+    if ext not in {"png", "jpg", "webp"}:
+        ext = "png"
+    return f"expenses/drafts/group_{instance.group_id}/{uuid.uuid4().hex}.{ext}"
+
+
 class Expense(models.Model):
     class Status(models.TextChoices):
         OPEN = "open", "Open"
@@ -20,13 +27,15 @@ class Expense(models.Model):
 
     group = models.ForeignKey("chat.Group", related_name="expenses", on_delete=models.CASCADE)
     payer = models.ForeignKey("chat.Membership", related_name="paid_expenses", on_delete=models.PROTECT)
+    request_id = models.UUIDField(null=True, blank=True)
     title = models.CharField(max_length=100)
     total_paise = models.PositiveBigIntegerField()
-    deadline = models.DateField()
+    due_at = models.DateTimeField()
     qr_image = models.ImageField(upload_to=expense_qr_upload_to, null=True, blank=True)
     qr_sha256 = models.CharField(max_length=64, blank=True)
     upi_uri = models.CharField(max_length=500, blank=True)
     status = models.CharField(max_length=12, choices=Status, default=Status.OPEN)
+    payer_notified_at = models.DateTimeField(null=True, blank=True)
     source_message = models.ForeignKey(
         "chat.Message",
         null=True,
@@ -42,6 +51,11 @@ class Expense(models.Model):
             models.Index(fields=["group", "-created_at", "-id"], name="expense_group_created_idx"),
         ]
         constraints = [
+            models.UniqueConstraint(
+                fields=["request_id"],
+                condition=models.Q(request_id__isnull=False),
+                name="unique_expense_request_id",
+            ),
             models.CheckConstraint(condition=models.Q(total_paise__gt=0), name="expense_total_paise_gt_zero"),
             models.CheckConstraint(
                 condition=models.Q(status__in=["open", "settled", "cancelled"]),
@@ -78,6 +92,7 @@ class ExpenseShare(models.Model):
     member = models.ForeignKey("chat.Membership", related_name="expense_shares", on_delete=models.PROTECT)
     amount_paise = models.PositiveBigIntegerField()
     status = models.CharField(max_length=20, choices=Status, default=Status.PENDING)
+    initial_requested_at = models.DateTimeField(null=True, blank=True)
     paid_at = models.DateTimeField(null=True, blank=True)
     paid_via = models.CharField(max_length=16, choices=PaidVia, blank=True)
     razorpay_link_id = models.CharField(max_length=64, blank=True)
@@ -116,12 +131,49 @@ class ExpenseShare(models.Model):
         elif self.paid_at is not None or self.paid_via:
             raise ValidationError("Unpaid shares must not set paid_at or paid_via.")
 
-    def is_overdue(self, group_today: date) -> bool:
+    def is_overdue(self, group_now: datetime) -> bool:
         return (
             self.expense.status == Expense.Status.OPEN
             and self.status == self.Status.PENDING
-            and group_today > self.expense.deadline
+            and group_now >= self.expense.due_at
         )
 
     def __str__(self) -> str:
         return f"{self.member.display_name}: {self.amount_paise}p ({self.status})"
+
+
+class ExpenseDraft(models.Model):
+    request_id = models.UUIDField(default=uuid.uuid4, unique=True, editable=False)
+    group = models.ForeignKey("chat.Group", related_name="expense_drafts", on_delete=models.CASCADE)
+    payer = models.ForeignKey("chat.Membership", related_name="expense_drafts", on_delete=models.CASCADE)
+    title = models.CharField(max_length=100)
+    total_paise = models.PositiveBigIntegerField()
+    due_at = models.DateTimeField()
+    split_mode = models.CharField(max_length=12)
+    include_payer = models.BooleanField(default=True)
+    payer_share_paise = models.PositiveBigIntegerField(default=0)
+    participant_shares = models.JSONField(default=list)
+    qr_image = models.ImageField(upload_to=draft_qr_upload_to)
+    qr_sha256 = models.CharField(max_length=64)
+    upi_uri = models.CharField(max_length=500, blank=True)
+    consumed_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at", "-pk"]
+        constraints = [
+            models.CheckConstraint(condition=models.Q(total_paise__gt=0), name="draft_total_paise_gt_zero"),
+            models.CheckConstraint(
+                condition=models.Q(split_mode__in=["equal", "custom"]),
+                name="draft_valid_split_mode",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(title__regex=r"[^[:space:]]"),
+                name="draft_has_title",
+            ),
+        ]
+
+    def clean(self) -> None:
+        super().clean()
+        if self.payer_id and self.group_id and self.payer.group_id != self.group_id:
+            raise ValidationError({"payer": "Payer must belong to this group."})

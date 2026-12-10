@@ -13,7 +13,7 @@ class ExpenseShareInline(admin.TabularInline):
 
 @admin.register(Expense)
 class ExpenseAdmin(admin.ModelAdmin):
-    list_display = ("title", "group", "payer", "total_paise", "deadline", "status", "created_at")
+    list_display = ("title", "group", "payer", "total_paise", "due_at", "status", "created_at")
     list_filter = ("status",)
     search_fields = ("title", "group__name", "payer__display_name")
     readonly_fields = ("qr_sha256", "created_at")

@@ -1,0 +1,111 @@
+{% extends "base.html" %}
+{% load money %}
+{% block title %}Preview payment request · {{ group.name }} · SplitPilot{% endblock %}
+{% block main_layout %}mx-auto max-w-2xl px-4 py-8 sm:px-6 sm:py-12{% endblock %}
+{% block content %}
+<section class="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm sm:p-7">
+  <div class="flex flex-wrap items-center justify-between gap-2 text-xs font-medium">
+    <a class="inline-flex items-center gap-1 text-teal-800 transition hover:text-teal-900"
+       href="{% url 'expenses:expense_new' group.pk %}?draft={{ preview.draft.request_id }}">
+      <span aria-hidden="true">←</span>
+      <span>Edit details</span>
+    </a>
+    <a class="text-stone-700 transition hover:text-stone-900"
+       href="{% url 'chat:group_detail' group.pk %}">
+      Cancel &amp; return to chat
+    </a>
+  </div>
+
+  <div class="mt-4">
+    <span class="badge badge-sm border-amber-200 bg-amber-50 text-amber-900">Step 2 of 2 · Preview</span>
+    <h1 class="mt-2 text-2xl font-semibold tracking-tight text-stone-900 sm:text-3xl">Review payment request</h1>
+    <p class="mt-1 text-sm text-stone-600">
+      Nothing has been sent yet. Confirming creates this expense and sends each person a private Pilot request.
+    </p>
+  </div>
+
+  {% if confirm_error %}
+    <div role="alert" class="mt-5 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-900">
+      {{ confirm_error }}
+    </div>
+  {% endif %}
+
+  <div class="mt-6 rounded-xl border border-stone-200 bg-stone-50/70 p-4 sm:p-5">
+    <dl class="grid gap-3 text-sm sm:grid-cols-2">
+      <div>
+        <dt class="text-xs font-medium text-stone-500">Expense</dt>
+        <dd class="mt-0.5 font-semibold text-stone-900">{{ preview.draft.title }}</dd>
+      </div>
+      <div>
+        <dt class="text-xs font-medium text-stone-500">Payer</dt>
+        <dd class="mt-0.5 font-medium text-stone-900">{{ preview.draft.payer.display_name }} (you)</dd>
+      </div>
+      <div>
+        <dt class="text-xs font-medium text-stone-500">Total paid</dt>
+        <dd class="mt-0.5 text-lg font-bold text-stone-900 tabular-nums">{{ preview.draft.total_paise|rupees }}</dd>
+      </div>
+      <div>
+        <dt class="text-xs font-medium text-stone-500">Pay by</dt>
+        <dd class="mt-0.5 font-medium text-stone-900 tabular-nums">{{ preview.draft.due_at|date:"j M Y, H:i" }} IST</dd>
+      </div>
+    </dl>
+
+    {% if preview.draft.include_payer %}
+      <p class="mt-3 border-t border-stone-200 pt-3 text-xs text-stone-600">
+        Your own share included in split:
+        <strong class="font-semibold text-stone-900 tabular-nums">{{ preview.draft.payer_share_paise|rupees }}</strong>
+      </p>
+    {% endif %}
+  </div>
+
+  <div class="mt-5">
+    <h2 class="text-sm font-semibold text-stone-900">Private requests Pilot will send</h2>
+    <ul class="mt-2 divide-y divide-stone-200 rounded-xl border border-stone-200 bg-white">
+      {% for item in preview.shares %}
+        <li class="flex items-center justify-between gap-3 px-4 py-3">
+          <div class="flex min-w-0 items-center gap-2.5">
+            <span aria-hidden="true"
+                  class="grid size-7 shrink-0 place-items-center rounded-full bg-stone-100 text-xs font-semibold text-stone-800">
+              {{ item.member.display_name|slice:":1"|upper }}
+            </span>
+            <span class="truncate text-sm font-medium text-stone-900">{{ item.member.display_name }}</span>
+          </div>
+          <span class="text-sm font-semibold text-stone-900 tabular-nums">{{ item.amount_paise|rupees }}</span>
+        </li>
+      {% endfor %}
+    </ul>
+  </div>
+
+  <div class="mt-5 rounded-xl border border-stone-200 bg-white p-4">
+    <p class="text-xs font-medium text-stone-600">UPI QR attached for recipients</p>
+    {% if preview.has_qr %}
+      <img src="{% url 'expenses:draft_qr' group.pk preview.draft.request_id %}"
+           alt="Preview of your UPI QR code"
+           class="mt-2 max-h-52 rounded-xl border border-stone-200 bg-stone-50 p-1.5">
+    {% else %}
+      <p class="mt-2 text-sm text-red-800">Preview QR image missing. Please edit and upload it again.</p>
+    {% endif %}
+    {% if preview.draft.upi_uri %}
+      <p class="mt-2 text-xs text-stone-600">
+        <span class="badge badge-xs border-stone-200 bg-stone-100 text-stone-700">UPI ready</span>
+        UPI link prepared for recipients.
+      </p>
+    {% endif %}
+  </div>
+
+  <div class="mt-6 flex flex-col gap-3 sm:flex-row">
+    <a class="btn flex-1 border-stone-300 bg-white text-stone-800 transition hover:bg-stone-100 active:scale-[0.98]"
+       href="{% url 'expenses:expense_new' group.pk %}?draft={{ preview.draft.request_id }}">
+      Edit details
+    </a>
+    <form method="post" action="{% url 'expenses:expense_confirm' group.pk %}" class="flex-1">
+      {% csrf_token %}
+      <input type="hidden" name="request_id" value="{{ preview.draft.request_id }}">
+      <button type="submit"
+              class="btn w-full border-0 bg-teal-800 text-white shadow-xs transition duration-150 hover:-translate-y-0.5 hover:bg-teal-900 active:scale-[0.98]">
+        {% if confirm_error %}Retry &amp; send requests{% else %}Confirm &amp; send requests{% endif %}
+      </button>
+    </form>
+  </div>
+</section>
+{% endblock %}

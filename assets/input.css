@@ -41,7 +41,8 @@
   @apply mt-1.5 space-y-0.5 text-xs font-medium text-red-800;
 }
 
-#chat-history:has([data-message-id]) #empty-chat {
+#chat-history:has([data-message-id]) #empty-chat,
+#pilot-history:has([data-message-id]) #empty-pilot {
   display: none;
 }
 
@@ -67,7 +68,8 @@
   }
 }
 
-#chat-history [data-message-id]:not([data-initial]) {
+#chat-history [data-message-id]:not([data-initial]),
+#pilot-history [data-message-id]:not([data-initial]) {
   animation: msg-in 180ms ease-out both;
 }
 
@@ -77,6 +79,7 @@
 
 @media (prefers-reduced-motion: reduce) {
   #chat-history [data-message-id]:not([data-initial]),
+  #pilot-history [data-message-id]:not([data-initial]),
   #request-error:not([hidden]) {
     animation: none;
   }

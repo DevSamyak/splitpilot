@@ -1,0 +1,70 @@
+<dialog id="members-dialog" class="modal" aria-labelledby="members-heading">
+  <section class="modal-box max-w-md border border-stone-200 bg-white">
+    <div class="flex items-center justify-between gap-3">
+      <h2 id="members-heading" class="text-xl font-semibold text-stone-900">Members &amp; invite</h2>
+      <form method="dialog">
+        <button class="btn btn-sm border-stone-300 bg-white text-stone-700 transition hover:bg-stone-100 active:scale-[0.98]" autofocus>Close</button>
+      </form>
+    </div>
+    <ul class="my-4 divide-y divide-stone-200">
+      {% for person in members %}
+        <li class="flex items-center gap-3 py-2.5">
+          <span aria-hidden="true"
+                class="grid size-8 shrink-0 place-items-center rounded-full {% if person.pk == member.pk %}bg-teal-800 text-white{% else %}bg-stone-100 text-stone-800{% endif %} text-sm font-semibold">
+            {{ person.display_name|slice:":1"|upper }}
+          </span>
+          <span class="break-all text-sm font-medium text-stone-900">{{ person.display_name }}{% if person.pk == member.pk %} (you){% endif %}</span>
+        </li>
+      {% endfor %}
+    </ul>
+    <div class="mb-4">
+      <h3 class="mb-2 text-sm font-medium text-stone-800">Your profile</h3>
+      {% include "chat/_upi_form.html" %}
+    </div>
+    <label class="text-sm font-medium text-stone-800" for="invite-link">Invite link</label>
+    <p id="invite-help" class="my-1.5 text-xs leading-relaxed text-stone-600">
+      Send this link to a friend. They can open it in their browser, sign in, and choose Join group.
+    </p>
+    <div class="flex items-center gap-2">
+      <input class="input input-bordered min-w-0 flex-1 border-stone-300 bg-stone-50 text-sm" id="invite-link"
+             aria-describedby="invite-help" value="{{ invite_url }}" readonly>
+      <button class="btn shrink-0 border-stone-300 bg-white text-stone-800 transition hover:bg-stone-100 active:scale-[0.98]"
+              id="copy-link" type="button">Copy link</button>
+    </div>
+    <p class="mt-2 min-h-[1.25rem] text-xs font-medium text-teal-800" id="copy-status" aria-live="polite"></p>
+  </section>
+</dialog>
+
+<script>
+  const membersDialog = document.getElementById("members-dialog");
+  document.getElementById("open-members").addEventListener("click", () => {
+    membersDialog.showModal();
+  });
+  {% if open_members_dialog %}
+  membersDialog.showModal();
+  {% endif %}
+
+  const copyBtn = document.getElementById("copy-link");
+  const copyStatus = document.getElementById("copy-status");
+  let copyResetTimer;
+
+  copyBtn.addEventListener("click", async () => {
+    const input = document.getElementById("invite-link");
+    clearTimeout(copyResetTimer);
+    try {
+      await navigator.clipboard.writeText(input.value);
+      copyStatus.textContent = "Link copied to clipboard.";
+      copyBtn.textContent = "Copied!";
+      copyBtn.classList.add("border-0", "bg-teal-800", "text-white");
+      copyBtn.classList.remove("border-stone-300", "bg-white", "text-stone-800");
+    } catch {
+      input.select();
+      copyStatus.textContent = "Link selected. Copy it to share.";
+    }
+    copyResetTimer = setTimeout(() => {
+      copyBtn.textContent = "Copy link";
+      copyBtn.classList.remove("border-0", "bg-teal-800", "text-white");
+      copyBtn.classList.add("border-stone-300", "bg-white", "text-stone-800");
+    }, 2000);
+  });
+</script>

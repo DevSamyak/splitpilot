@@ -1,10 +1,11 @@
+from datetime import datetime, time
 from decimal import Decimal, InvalidOperation
 import re
 
 from django import forms
 
 from chat.models import Group, Membership
-from .clock import today as group_today
+from .clock import ist_timezone, now as group_now, today as group_today
 from .splits import InvalidSplit, validate_custom_split
 from .uploads import InvalidUpload, validate_and_inspect_qr
 
@@ -27,6 +28,11 @@ def parse_rupees_to_paise(raw_value: str, *, allow_zero: bool = False) -> int:
     return paise
 
 
+def format_paise_input(paise: int) -> str:
+    whole, rem = divmod(int(paise), 100)
+    return f"{whole}.{rem:02d}" if rem else str(whole)
+
+
 class ExpenseRequestForm(forms.Form):
     SPLIT_CHOICES = [
         ("equal", "Split equally"),
@@ -42,9 +48,15 @@ class ExpenseRequestForm(forms.Form):
         label="Total paid (₹)",
         widget=forms.TextInput(attrs={"inputmode": "decimal", "placeholder": "500"}),
     )
-    deadline = forms.DateField(
-        label="Pay by",
+    due_date = forms.DateField(
+        label="Pay by date",
         widget=forms.DateInput(attrs={"type": "date"}),
+    )
+    due_time = forms.TimeField(
+        label="Pay by time (IST)",
+        input_formats=["%H:%M", "%H:%M:%S"],
+        widget=forms.TimeInput(format="%H:%M", attrs={"type": "time"}),
+        error_messages={"required": "Enter a deadline time in IST."},
     )
     participants = forms.TypedMultipleChoiceField(
         label="Split with",
@@ -70,23 +82,31 @@ class ExpenseRequestForm(forms.Form):
         widget=forms.TextInput(attrs={"inputmode": "decimal", "placeholder": "0"}),
     )
     qr_file = forms.FileField(
-        label="Your UPI QR image (optional)",
-        required=False,
-        help_text="PNG, JPEG, or WebP up to 5 MB. We try reading your UPI link automatically.",
+        label="Your UPI QR image",
+        required=True,
+        help_text="Required for new requests. PNG, JPEG, or WebP up to 5 MB.",
+        error_messages={"required": "Upload your UPI QR image (PNG, JPEG, or WebP)."},
     )
 
-    def __init__(self, *args, group: Group, payer: Membership, **kwargs):
+    def __init__(self, *args, group: Group, payer: Membership, allow_existing_qr: bool = False, **kwargs):
         self.group = group
         self.payer = payer
+        self.allow_existing_qr = allow_existing_qr
         self.other_members = list(group.memberships.exclude(pk=payer.pk).order_by("pk"))
 
         initial = kwargs.setdefault("initial", {})
-        group_date = group_today(group)
-        initial.setdefault("deadline", group_date)
+        current_now = group_now(group)
+        group_date = current_now.date()
+        initial.setdefault("due_date", group_date)
+        initial.setdefault("due_time", time(23, 59))
 
         super().__init__(*args, **kwargs)
-        self.fields["deadline"].widget.attrs["min"] = group_date.isoformat()
+        self.fields["due_date"].widget.attrs["min"] = group_date.isoformat()
         self.fields["participants"].choices = [(m.pk, m.display_name) for m in self.other_members]
+        if allow_existing_qr:
+            self.fields["qr_file"].required = False
+            self.fields["qr_file"].label = "Replace UPI QR image (optional)"
+            self.fields["qr_file"].help_text = "Leave blank to keep your previewed QR, or upload a replacement."
 
         self.participant_rows: list[tuple[Membership, str]] = []
         for other in self.other_members:
@@ -126,11 +146,11 @@ class ExpenseRequestForm(forms.Form):
         self._parsed_total_paise = parse_rupees_to_paise(raw, allow_zero=False)
         return raw
 
-    def clean_deadline(self):
-        deadline = self.cleaned_data["deadline"]
-        if deadline < group_today(self.group):
-            raise forms.ValidationError("Deadline cannot be in the past.")
-        return deadline
+    def clean_due_date(self):
+        due_date = self.cleaned_data["due_date"]
+        if due_date < group_today(self.group):
+            raise forms.ValidationError("Deadline date cannot be in the past.")
+        return due_date
 
     def clean_participants(self) -> list[int]:
         participants = self.cleaned_data["participants"]
@@ -141,6 +161,8 @@ class ExpenseRequestForm(forms.Form):
     def clean_qr_file(self):
         uploaded = self.cleaned_data.get("qr_file")
         if not uploaded:
+            if not self.allow_existing_qr:
+                raise forms.ValidationError("Upload your UPI QR image (PNG, JPEG, or WebP).")
             return None
         try:
             validate_and_inspect_qr(uploaded)
@@ -150,6 +172,15 @@ class ExpenseRequestForm(forms.Form):
 
     def clean(self):
         cleaned = super().clean()
+        due_date = cleaned.get("due_date")
+        due_time = cleaned.get("due_time")
+        if due_date is not None and due_time is not None:
+            due_at = datetime.combine(due_date, due_time, tzinfo=ist_timezone())
+            if due_at <= group_now(self.group):
+                self.add_error("due_time", "Deadline must be later than the current IST time.")
+            else:
+                cleaned["due_at"] = due_at
+
         total_paise = getattr(self, "_parsed_total_paise", None)
         if total_paise is not None:
             cleaned["total_paise"] = total_paise

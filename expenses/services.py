@@ -1,15 +1,20 @@
 from collections.abc import Iterable, Mapping
-from datetime import date, datetime
+from dataclasses import dataclass
+from datetime import datetime
+from pathlib import Path
 from urllib.parse import quote
+import uuid
 
+from django.core.files.base import ContentFile
 from django.db import transaction
 from django.utils import timezone
 
 from chat.models import ActivityLog, Group, Membership
-from .clock import today as group_today
-from .models import Expense, ExpenseShare
+from .clock import ist_timezone, now as group_now
+from .models import Expense, ExpenseDraft, ExpenseShare
+from .notify import send_initial_requests
 from .splits import InvalidSplit, equal_split, validate_custom_split
-from .uploads import validate_and_inspect_qr
+from .uploads import ValidatedQrUpload, validate_and_inspect_qr
 
 
 class InvalidExpense(ValueError):
@@ -24,6 +29,22 @@ class InvalidExpenseState(ValueError):
     """Raised when an expense or share state transition is not permitted."""
 
 
+@dataclass(frozen=True)
+class _PreparedExpense:
+    group: Group
+    payer: Membership
+    title: str
+    total_paise: int
+    due_at_ist: datetime
+    ordered_members: list[Membership]
+    debtor_amounts: dict[int, int]
+    effective_payer_share: int
+    split_mode: str
+    include_payer: bool
+    validated_qr: ValidatedQrUpload | None
+    upi_uri: str
+
+
 def build_upi_uri(*, upi_id: str, display_name: str) -> str:
     cleaned = upi_id.strip()
     if not cleaned:
@@ -33,29 +54,21 @@ def build_upi_uri(*, upi_id: str, display_name: str) -> str:
     return f"upi://pay?pa={pa}&pn={pn}"[:500]
 
 
-@transaction.atomic
-def create_expense(
+def _prepare_expense_data(
     *,
-    group: Group,
-    payer: Membership,
+    locked_group: Group,
+    locked_payer: Membership,
     title: str,
     total_paise: int,
-    deadline: date,
+    due_at: datetime,
     participant_ids: Iterable[int],
     split_mode: str,
-    include_payer: bool = True,
-    payer_share_paise: int | None = None,
-    custom_amounts: Mapping[int, int] | None = None,
-    qr_file=None,
-) -> Expense:
-    """Create an expense and debtor shares deterministically in one transaction."""
-    locked_group = Group.objects.select_for_update().get(pk=group.pk)
-
-    try:
-        locked_payer = Membership.objects.select_for_update().get(pk=payer.pk, group=locked_group)
-    except Membership.DoesNotExist as exc:
-        raise InvalidExpense("Payer must belong to this group.") from exc
-
+    include_payer: bool,
+    payer_share_paise: int | None,
+    custom_amounts: Mapping[int, int] | None,
+    qr_file,
+    require_qr: bool,
+) -> _PreparedExpense:
     cleaned_title = title.strip()
     if not 1 <= len(cleaned_title) <= 100 or "\x00" in cleaned_title:
         raise InvalidExpense("Enter a title between 1 and 100 characters.")
@@ -63,10 +76,11 @@ def create_expense(
     if isinstance(total_paise, bool) or not isinstance(total_paise, int) or total_paise <= 0:
         raise InvalidExpense("Total amount must be greater than zero.")
 
-    if not isinstance(deadline, date) or isinstance(deadline, datetime):
-        raise InvalidExpense("Enter a valid deadline date.")
-    if deadline < group_today(locked_group):
-        raise InvalidExpense("Deadline cannot be in the past.")
+    if not isinstance(due_at, datetime) or timezone.is_naive(due_at):
+        raise InvalidExpense("Enter a valid deadline date and time in IST.")
+    due_at_ist = timezone.localtime(due_at, ist_timezone())
+    if due_at_ist <= group_now(locked_group):
+        raise InvalidExpense("Deadline must be in the future.")
 
     ordered_ids: list[int] = []
     seen_ids: set[int] = set()
@@ -112,30 +126,230 @@ def create_expense(
     else:
         raise InvalidExpense("Choose equal or custom split mode.")
 
+    if require_qr and qr_file is None:
+        raise InvalidExpense("Upload your UPI QR image (PNG, JPEG, or WebP).")
+
     validated_qr = validate_and_inspect_qr(qr_file) if qr_file is not None else None
     upi_uri = validated_qr.upi_uri if validated_qr else ""
     if not upi_uri and locked_payer.upi_id:
         upi_uri = build_upi_uri(upi_id=locked_payer.upi_id, display_name=locked_payer.display_name)
 
-    expense = Expense(
+    return _PreparedExpense(
         group=locked_group,
         payer=locked_payer,
         title=cleaned_title,
         total_paise=total_paise,
-        deadline=deadline,
-        qr_image=validated_qr.content_file if validated_qr else None,
-        qr_sha256=validated_qr.sha256 if validated_qr else "",
+        due_at_ist=due_at_ist,
+        ordered_members=ordered_members,
+        debtor_amounts=debtor_amounts,
+        effective_payer_share=effective_payer_share,
+        split_mode=split_mode,
+        include_payer=include_payer,
+        validated_qr=validated_qr,
         upi_uri=upi_uri,
+    )
+
+
+def _content_file_from_field(image_field, fallback_name: str = "qr.png") -> ContentFile:
+    try:
+        with image_field.open("rb") as fh:
+            data = fh.read()
+    except (FileNotFoundError, OSError, ValueError) as exc:
+        raise InvalidExpense("Your preview QR is no longer available. Please upload your QR again.") from exc
+    return ContentFile(data, name=Path(image_field.name or fallback_name).name)
+
+
+@transaction.atomic
+def create_expense_draft(
+    *,
+    group: Group,
+    payer: Membership,
+    title: str,
+    total_paise: int,
+    due_at: datetime,
+    participant_ids: Iterable[int],
+    split_mode: str,
+    include_payer: bool = True,
+    payer_share_paise: int | None = None,
+    custom_amounts: Mapping[int, int] | None = None,
+    qr_file=None,
+    source_draft: ExpenseDraft | None = None,
+) -> ExpenseDraft:
+    """Validate and stage an expense request preview without sending any Pilot requests."""
+    locked_group = Group.objects.select_for_update().get(pk=group.pk)
+    try:
+        locked_payer = Membership.objects.select_for_update().get(pk=payer.pk, group=locked_group)
+    except Membership.DoesNotExist as exc:
+        raise InvalidExpense("Payer must belong to this group.") from exc
+
+    effective_qr_file = qr_file
+    if effective_qr_file is None and source_draft is not None:
+        if (
+            source_draft.group_id != locked_group.pk
+            or source_draft.payer_id != locked_payer.pk
+            or source_draft.consumed_at is not None
+        ):
+            raise InvalidExpense("Upload your UPI QR image (PNG, JPEG, or WebP).")
+        effective_qr_file = _content_file_from_field(source_draft.qr_image)
+
+    prepared = _prepare_expense_data(
+        locked_group=locked_group,
+        locked_payer=locked_payer,
+        title=title,
+        total_paise=total_paise,
+        due_at=due_at,
+        participant_ids=participant_ids,
+        split_mode=split_mode,
+        include_payer=include_payer,
+        payer_share_paise=payer_share_paise,
+        custom_amounts=custom_amounts,
+        qr_file=effective_qr_file,
+        require_qr=True,
+    )
+
+    draft = ExpenseDraft(
+        group=prepared.group,
+        payer=prepared.payer,
+        title=prepared.title,
+        total_paise=prepared.total_paise,
+        due_at=prepared.due_at_ist,
+        split_mode=prepared.split_mode,
+        include_payer=prepared.include_payer,
+        payer_share_paise=prepared.effective_payer_share,
+        participant_shares=[
+            {"member_id": member.pk, "amount_paise": prepared.debtor_amounts[member.pk]}
+            for member in prepared.ordered_members
+        ],
+        qr_image=prepared.validated_qr.content_file,
+        qr_sha256=prepared.validated_qr.sha256,
+        upi_uri=prepared.upi_uri,
+    )
+    draft.full_clean()
+    draft.save()
+    return draft
+
+
+@transaction.atomic
+def confirm_expense_draft(
+    *,
+    group: Group,
+    payer: Membership,
+    request_id: uuid.UUID,
+) -> Expense:
+    """Confirm a staged draft idempotently using its stable request_id."""
+    locked_group = Group.objects.select_for_update().get(pk=group.pk)
+    try:
+        locked_payer = Membership.objects.select_for_update().get(pk=payer.pk, group=locked_group)
+    except Membership.DoesNotExist as exc:
+        raise InvalidExpense("Payer must belong to this group.") from exc
+
+    existing = Expense.objects.select_for_update().filter(request_id=request_id).first()
+    if existing is not None:
+        if existing.group_id != locked_group.pk or existing.payer_id != locked_payer.pk:
+            raise InvalidExpense("Invalid expense confirmation request.")
+        send_initial_requests(existing)
+        return existing
+
+    draft = ExpenseDraft.objects.select_for_update().get(
+        request_id=request_id,
+        group=locked_group,
+        payer=locked_payer,
+    )
+    qr_file = _content_file_from_field(draft.qr_image)
+    participant_ids = [int(item["member_id"]) for item in draft.participant_shares]
+    custom_amounts = (
+        {int(item["member_id"]): int(item["amount_paise"]) for item in draft.participant_shares}
+        if draft.split_mode == "custom"
+        else None
+    )
+    expense = create_expense(
+        group=locked_group,
+        payer=locked_payer,
+        title=draft.title,
+        total_paise=draft.total_paise,
+        due_at=draft.due_at,
+        participant_ids=participant_ids,
+        split_mode=draft.split_mode,
+        include_payer=draft.include_payer,
+        payer_share_paise=draft.payer_share_paise if draft.split_mode == "custom" else None,
+        custom_amounts=custom_amounts,
+        qr_file=qr_file,
+        request_id=draft.request_id,
+        require_qr=True,
+    )
+    draft.consumed_at = timezone.now()
+    draft.save(update_fields=["consumed_at"])
+    return expense
+
+
+@transaction.atomic
+def create_expense(
+    *,
+    group: Group,
+    payer: Membership,
+    title: str,
+    total_paise: int,
+    due_at: datetime,
+    participant_ids: Iterable[int],
+    split_mode: str,
+    include_payer: bool = True,
+    payer_share_paise: int | None = None,
+    custom_amounts: Mapping[int, int] | None = None,
+    qr_file=None,
+    request_id: uuid.UUID | None = None,
+    require_qr: bool = False,
+) -> Expense:
+    """Create an expense, shares, and initial Pilot requests atomically and idempotently."""
+    locked_group = Group.objects.select_for_update().get(pk=group.pk)
+
+    try:
+        locked_payer = Membership.objects.select_for_update().get(pk=payer.pk, group=locked_group)
+    except Membership.DoesNotExist as exc:
+        raise InvalidExpense("Payer must belong to this group.") from exc
+
+    if request_id is not None:
+        existing = Expense.objects.select_for_update().filter(request_id=request_id).first()
+        if existing is not None:
+            if existing.group_id != locked_group.pk or existing.payer_id != locked_payer.pk:
+                raise InvalidExpense("Invalid expense confirmation request.")
+            send_initial_requests(existing)
+            return existing
+
+    prepared = _prepare_expense_data(
+        locked_group=locked_group,
+        locked_payer=locked_payer,
+        title=title,
+        total_paise=total_paise,
+        due_at=due_at,
+        participant_ids=participant_ids,
+        split_mode=split_mode,
+        include_payer=include_payer,
+        payer_share_paise=payer_share_paise,
+        custom_amounts=custom_amounts,
+        qr_file=qr_file,
+        require_qr=require_qr,
+    )
+
+    expense = Expense(
+        group=prepared.group,
+        payer=prepared.payer,
+        request_id=request_id,
+        title=prepared.title,
+        total_paise=prepared.total_paise,
+        due_at=prepared.due_at_ist,
+        qr_image=prepared.validated_qr.content_file if prepared.validated_qr else None,
+        qr_sha256=prepared.validated_qr.sha256 if prepared.validated_qr else "",
+        upi_uri=prepared.upi_uri,
         status=Expense.Status.OPEN,
     )
     expense.full_clean()
     expense.save()
 
-    for member in ordered_members:
+    for member in prepared.ordered_members:
         share = ExpenseShare(
             expense=expense,
             member=member,
-            amount_paise=debtor_amounts[member.pk],
+            amount_paise=prepared.debtor_amounts[member.pk],
             status=ExpenseShare.Status.PENDING,
         )
         share.full_clean()
@@ -149,12 +363,13 @@ def create_expense(
             "expense_id": expense.pk,
             "title": expense.title,
             "total_paise": expense.total_paise,
-            "deadline": expense.deadline.isoformat(),
+            "due_at": prepared.due_at_ist.isoformat(),
             "split_mode": split_mode,
-            "payer_share_paise": effective_payer_share,
-            "share_count": len(ordered_members),
+            "payer_share_paise": prepared.effective_payer_share,
+            "share_count": len(prepared.ordered_members),
         },
     )
+    send_initial_requests(expense)
     return expense
 
 

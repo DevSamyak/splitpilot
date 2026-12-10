@@ -1,10 +1,12 @@
+from datetime import date
+
 import pytest
 from django.db import IntegrityError, transaction
 from django.urls import reverse
 
 from accounts.models import User
-from .models import Message
-from .services import InvalidMessage, create_group, post_message
+from .models import Group, Message
+from .services import InvalidMessage, create_group, post_message, post_pilot_message
 
 pytestmark = pytest.mark.django_db
 
@@ -75,9 +77,27 @@ def test_db_rejects_blank_message(member):
 def test_chat_marks_own_other_and_pilot_messages(client, member):
     other_user = User.objects.create_user(username="second")
     other = member.group.memberships.create(user=other_user, display_name="Aman")
-    for author in (member, other, None):
-        Message.objects.create(group=member.group, author=author, text="Hello")
+    post_message(group=member.group, author=member, text="Hello")
+    post_message(group=member.group, author=other, text="Hi there")
+    post_pilot_message(group=member.group, recipient=member, kind=Message.Kind.PILOT, text="Private note")
+
     page = client.get(reverse("chat:group_detail", args=[member.group_id]), secure=True)
     assert page.text.count('class="chat chat-end"') == 1
-    assert page.text.count('class="chat chat-start"') == 2
-    assert "badge-sm\">Pilot</span>" in page.text
+    assert page.text.count('class="chat chat-start"') == 1
+    assert "Private note" not in page.text
+
+    inbox = client.get(reverse("chat:pilot_inbox", args=[member.group_id]), secure=True)
+    assert 'class="chat chat-start"' in inbox.text
+    assert 'badge-sm">Pilot</span>' in inbox.text
+    assert "Private note" in inbox.text
+
+    with pytest.raises(IntegrityError), transaction.atomic():
+        Message.objects.create(group=member.group, author=None, recipient=None, text="Unaddressed")
+
+    with pytest.raises(IntegrityError), transaction.atomic():
+        Group.objects.create(
+            name="Bad Real",
+            created_by=other_user,
+            payment_mode="real",
+            simulated_today=date(2026, 12, 12),
+        )

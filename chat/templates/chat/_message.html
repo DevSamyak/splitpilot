@@ -1,3 +1,4 @@
+{% load money %}
 <article class="chat {% if message.author_id == member.pk %}chat-end{% else %}chat-start{% endif %}" data-message-id="{{ message.pk }}">
   <header class="chat-header mb-0.5 flex flex-wrap items-baseline gap-2 text-xs text-stone-700">
     {% if message.author_id %}
@@ -8,5 +9,128 @@
     {% endif %}
     <time class="text-[11px] text-stone-500 tabular-nums" datetime="{{ message.created_at|date:'c' }}">{{ message.created_at|date:"H:i" }}</time>
   </header>
-  <p class="chat-bubble min-w-0 whitespace-pre-wrap wrap-anywhere leading-relaxed shadow-2xs {% if message.author_id == member.pk %}bg-teal-800 text-white{% else %}border border-stone-200 bg-white text-stone-900{% endif %}">{{ message.text }}</p>
+
+  {% if message.kind == "payment_request" and message.payment_card %}
+    {% with card=message.payment_card %}
+      <div class="chat-bubble w-full max-w-md border border-stone-200 bg-white p-4 text-stone-900 shadow-2xs">
+        <div class="flex flex-wrap items-start justify-between gap-2">
+          <div class="min-w-0">
+            <p class="text-[11px] font-medium uppercase tracking-wide text-stone-500">Payment request</p>
+            <h2 class="mt-0.5 text-base font-semibold text-stone-900">{{ card.expense.title }}</h2>
+          </div>
+          {% if card.display_status == "paid" %}
+            <span class="badge badge-sm border-emerald-200 bg-emerald-50 text-emerald-900">{{ card.display_label }}</span>
+          {% elif card.display_status == "overdue" %}
+            <span class="badge badge-sm border-red-200 bg-red-50 text-red-900">{{ card.display_label }}</span>
+          {% elif card.display_status == "awaiting_review" %}
+            <span class="badge badge-sm border-amber-200 bg-amber-50 text-amber-900">{{ card.display_label }}</span>
+          {% elif card.display_status == "cancelled" or card.display_status == "waived" %}
+            <span class="badge badge-sm border-stone-300 bg-stone-100 text-stone-600">{{ card.display_label }}</span>
+          {% else %}
+            <span class="badge badge-sm border-teal-800/20 bg-teal-50 text-teal-900">{{ card.display_label }}</span>
+          {% endif %}
+        </div>
+
+        <p class="mt-2 text-2xl font-bold tracking-tight text-stone-900 tabular-nums">{{ card.share.amount_paise|rupees }}</p>
+        <p class="mt-1 text-xs leading-relaxed text-stone-600">
+          Pay to <strong class="font-medium text-stone-900">{{ card.expense.payer.display_name }}</strong>
+          · Due <span class="font-medium text-stone-900 tabular-nums">{{ card.expense.due_at|date:"j M Y, H:i" }} IST</span>
+        </p>
+
+        {% if card.has_qr %}
+          <div class="mt-3 rounded-xl border border-stone-200 bg-stone-50 p-2.5">
+            <img src="{% url 'expenses:expense_qr' group.pk card.expense.pk %}"
+                 alt="UPI QR code from {{ card.expense.payer.display_name }}"
+                 loading="lazy"
+                 class="max-h-48 rounded-lg border border-stone-200 bg-white p-1">
+            <a href="{% url 'expenses:expense_qr' group.pk card.expense.pk %}"
+               target="_blank"
+               rel="noopener"
+               class="mt-1.5 inline-block text-xs font-medium text-teal-800 underline hover:text-teal-900">
+              Open QR image
+            </a>
+          </div>
+        {% else %}
+          <p class="mt-3 rounded-lg border border-stone-200 bg-stone-50 px-3 py-2 text-xs text-stone-600">
+            Historical request — QR image not attached.
+            {% if card.expense.upi_uri %}Saved UPI payment link is attached to this expense.{% endif %}
+          </p>
+        {% endif %}
+
+        {% if card.can_pay %}
+          <div class="mt-3.5 flex flex-wrap items-center gap-2">
+            <button type="button"
+                    disabled
+                    title="Screenshot proof upload opens in Phase 6"
+                    aria-describedby="upload-tip-{{ message.pk }}"
+                    class="btn btn-sm cursor-not-allowed border-stone-300 bg-stone-100 text-stone-500">
+              I've paid — upload screenshot
+            </button>
+            {% if group.payment_mode == "demo" %}
+              <button type="button"
+                      hidden
+                      disabled
+                      aria-hidden="true"
+                      class="btn btn-sm hidden border-0 bg-teal-800 text-white">
+                Pay with Razorpay (demo)
+              </button>
+            {% endif %}
+          </div>
+          <p id="upload-tip-{{ message.pk }}" class="mt-1.5 text-[11px] text-stone-500">
+            Screenshot upload opens in Phase 6.
+          </p>
+        {% endif %}
+      </div>
+    {% endwith %}
+
+  {% elif message.kind == "expense_card" and message.expense_card %}
+    {% with card=message.expense_card %}
+      <div class="chat-bubble w-full max-w-md border border-stone-200 bg-white p-4 text-stone-900 shadow-2xs">
+        <div class="flex flex-wrap items-start justify-between gap-2">
+          <div class="min-w-0">
+            <p class="text-[11px] font-medium uppercase tracking-wide text-stone-500">Requests sent</p>
+            <h2 class="mt-0.5 text-base font-semibold text-stone-900">{{ card.expense.title }}</h2>
+          </div>
+          <span class="badge badge-sm {% if card.expense.status == 'settled' %}border-emerald-200 bg-emerald-50 text-emerald-900{% elif card.expense.status == 'cancelled' %}border-stone-300 bg-stone-100 text-stone-700{% else %}border-teal-800/20 bg-teal-50 text-teal-900{% endif %}">
+            {{ card.expense.get_status_display }}
+          </span>
+        </div>
+
+        <p class="mt-1 text-xs text-stone-600">
+          Total <strong class="font-semibold text-stone-900 tabular-nums">{{ card.expense.total_paise|rupees }}</strong>
+          · Pay by <span class="font-medium text-stone-900 tabular-nums">{{ card.expense.due_at|date:"j M Y, H:i" }} IST</span>
+        </p>
+
+        <ul class="mt-3 divide-y divide-stone-200 rounded-lg border border-stone-200 bg-stone-50/70 text-xs">
+          {% for row in card.share_rows %}
+            <li class="flex items-center justify-between gap-2 px-3 py-2">
+              <span class="truncate font-medium text-stone-900">{{ row.share.member.display_name }}</span>
+              <span class="flex items-center gap-2 shrink-0">
+                <span class="font-semibold text-stone-900 tabular-nums">{{ row.share.amount_paise|rupees }}</span>
+                <span class="text-stone-500">{{ row.display_label }}</span>
+              </span>
+            </li>
+          {% endfor %}
+        </ul>
+
+        <div class="mt-3">
+          <a href="{% url 'expenses:dashboard' group.pk %}"
+             class="btn btn-xs border-0 bg-teal-800 text-white hover:bg-teal-900">
+            Open Expenses dashboard
+          </a>
+        </div>
+      </div>
+    {% endwith %}
+
+  {% else %}
+    <div class="chat-bubble min-w-0 whitespace-pre-wrap wrap-anywhere leading-relaxed shadow-2xs {% if message.author_id == member.pk %}bg-teal-800 text-white{% else %}border border-stone-200 bg-white text-stone-900{% endif %}">
+      <p>{{ message.text }}</p>
+      {% if message.attachment and message.recipient_id == member.pk %}
+        <img src="{% url 'chat:pilot_attachment' group.pk message.pk %}"
+             alt="Pilot attachment"
+             loading="lazy"
+             class="mt-2 max-h-48 rounded-lg border border-stone-200 bg-stone-50 p-1">
+      {% endif %}
+    </div>
+  {% endif %}
 </article>

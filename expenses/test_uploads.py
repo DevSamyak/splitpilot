@@ -61,7 +61,7 @@ def test_qr_upload_accepts_allowed_formats_and_serves_authorised_only(
         payer=aman,
         title="QR Test",
         total_paise=20_000,
-        deadline=clock.today(group_a),
+        due_at=clock.now(group_a) + timedelta(hours=2),
         participant_ids=[kabir.pk],
         split_mode="equal",
         qr_file=upload,
@@ -139,7 +139,7 @@ def test_qr_decode_extracts_upi_uri_or_falls_back_gracefully(group_pair, monkeyp
     )
     decoded_exp = create_expense(
         group=group_a, payer=aman, title="Decoded", total_paise=10_000,
-        deadline=clock.today(group_a) + timedelta(days=1), participant_ids=[kabir.pk],
+        due_at=clock.now(group_a) + timedelta(days=1), participant_ids=[kabir.pk],
         split_mode="equal", qr_file=SimpleUploadedFile("qr1.png", raw, content_type="image/png"),
     )
     assert decoded_exp.upi_uri == "upi://pay?pa=qr@icici&pn=Aman"
@@ -153,7 +153,7 @@ def test_qr_decode_extracts_upi_uri_or_falls_back_gracefully(group_pair, monkeyp
         )
         fallback_exp = create_expense(
             group=group_a, payer=aman, title="Fallback", total_paise=10_000,
-            deadline=clock.today(group_a) + timedelta(days=1), participant_ids=[kabir.pk],
+            due_at=clock.now(group_a) + timedelta(days=1), participant_ids=[kabir.pk],
             split_mode="equal", qr_file=SimpleUploadedFile("qr2.png", raw, content_type="image/png"),
         )
         assert fallback_exp.qr_image

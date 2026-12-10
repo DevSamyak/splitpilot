@@ -5,18 +5,24 @@
 {% block content %}
 <header class="flex flex-wrap items-center justify-between gap-3">
   <div>
-    <a class="inline-flex items-center gap-1 text-xs font-medium text-teal-800 transition hover:text-teal-900"
-       href="{% url 'chat:group_detail' group.pk %}">
-      <span aria-hidden="true">←</span>
-      <span>Back to {{ group.name }}</span>
-    </a>
+    <div class="flex flex-wrap items-center gap-3 text-xs font-medium">
+      <a class="inline-flex items-center gap-1 text-teal-800 transition hover:text-teal-900"
+         href="{% url 'chat:group_detail' group.pk %}">
+        <span aria-hidden="true">←</span>
+        <span>Back to {{ group.name }}</span>
+      </a>
+      <a class="text-stone-600 transition hover:text-stone-900"
+         href="{% url 'chat:pilot_inbox' group.pk %}">
+        Pilot inbox →
+      </a>
+    </div>
     <div class="mt-1 flex flex-wrap items-center gap-2">
       <h1 class="text-2xl font-semibold tracking-tight text-stone-900 sm:text-3xl">Expenses</h1>
       <span class="badge badge-sm {% if group.payment_mode == 'demo' %}border-teal-800/20 bg-teal-50 text-teal-900{% else %}border-stone-200 bg-stone-100 text-stone-700{% endif %}">
         {{ group.get_payment_mode_display }} payments
       </span>
       <span class="badge badge-sm border-stone-200 bg-white text-stone-600 tabular-nums">
-        Group date: {{ group_today|date:"j M Y" }}
+        Group clock: {{ group_now|date:"j M Y, H:i" }} IST
       </span>
     </div>
   </div>
@@ -41,7 +47,7 @@
   <div class="col-span-2 rounded-xl border {% if summary.overdue_count %}border-red-200 bg-red-50/50{% else %}border-stone-200 bg-white{% endif %} p-4 shadow-2xs sm:col-span-1">
     <p class="text-xs font-medium {% if summary.overdue_count %}text-red-900{% else %}text-stone-600{% endif %}">Overdue shares</p>
     <p class="mt-1 text-2xl font-bold tracking-tight {% if summary.overdue_count %}text-red-900{% else %}text-stone-900{% endif %} tabular-nums">{{ summary.overdue_count }}</p>
-    <p class="mt-0.5 text-xs {% if summary.overdue_count %}text-red-800{% else %}text-stone-500{% endif %}">Past due date</p>
+    <p class="mt-0.5 text-xs {% if summary.overdue_count %}text-red-800{% else %}text-stone-500{% endif %}">Past due time</p>
   </div>
 </section>
 
@@ -82,7 +88,7 @@
             <p class="mt-1 text-sm text-stone-600">
               Paid by <span class="font-medium text-stone-800">{{ card.expense.payer.display_name }}{% if card.is_payer %} (you){% endif %}</span>
               · Total <span class="font-semibold text-stone-900 tabular-nums">{{ card.expense.total_paise|rupees }}</span>
-              · Pay by <span class="font-medium text-stone-800">{{ card.expense.deadline|date:"j M Y" }}</span>
+              · Pay by <span class="font-medium text-stone-800">{{ card.expense.due_at|date:"j M Y, H:i" }} IST</span>
             </p>
           </div>
 

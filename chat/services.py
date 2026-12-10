@@ -6,6 +6,7 @@ from django.db.models.functions import Lower
 
 from accounts.models import User
 from .models import ActivityLog, Group, Membership, Message
+from .uploads import validate_image_upload
 
 MAX_GROUP_MEMBERS = 12
 
@@ -79,14 +80,73 @@ def update_upi_id(*, member: Membership, upi_id: str) -> Membership:
     return locked_member
 
 
+def _clean_message_text(text: str) -> str:
+    cleaned = text.strip()
+    if not 1 <= len(cleaned) <= 500 or "\x00" in cleaned:
+        raise InvalidMessage("Enter a message of 1 to 500 characters without null characters.")
+    return cleaned
+
+
 @transaction.atomic
 def post_message(*, group: Group, author: Membership, text: str) -> Message:
-    text = text.strip()
-    if not 1 <= len(text) <= 500 or "\x00" in text:
-        raise InvalidMessage("Enter a message of 1 to 500 characters without null characters.")
+    cleaned_text = _clean_message_text(text)
     if author.group_id != group.pk:
         raise InvalidMessage("The author must belong to this group.")
     # A poll cursor follows IDs. Serialize inserts per group so a lower ID
     # cannot commit after another sender's higher ID has already been polled.
     Group.objects.select_for_update().only("pk").get(pk=group.pk)
-    return Message.objects.create(group=group, author=author, text=text)
+    message = Message(group=group, author=author, recipient=None, kind=Message.Kind.TEXT, text=cleaned_text)
+    message.full_clean()
+    message.save()
+    return message
+
+
+@transaction.atomic
+def post_pilot_message(
+    *,
+    group: Group,
+    recipient: Membership,
+    kind: str = Message.Kind.PILOT,
+    text: str,
+    payload: dict | None = None,
+    attachment=None,
+) -> Message:
+    """Create a private Pilot inbox message for a single member using the per-group lock."""
+    cleaned_text = _clean_message_text(text)
+    if recipient.group_id != group.pk:
+        raise InvalidMessage("The recipient must belong to this group.")
+    if kind not in Message.Kind.values:
+        raise InvalidMessage("Unsupported Pilot message kind.")
+    if payload is not None and not isinstance(payload, dict):
+        raise InvalidMessage("Message payload must be a mapping.")
+
+    attachment_file = validate_image_upload(attachment).content_file if attachment is not None else None
+
+    Group.objects.select_for_update().only("pk").get(pk=group.pk)
+    message = Message(
+        group=group,
+        author=None,
+        recipient=recipient,
+        kind=kind,
+        text=cleaned_text,
+        payload=dict(payload or {}),
+        attachment=attachment_file,
+    )
+    message.full_clean()
+    message.save()
+    return message
+
+
+@transaction.atomic
+def mark_pilot_inbox_seen(*, member: Membership, up_to_id: int | None = None) -> int:
+    """Advance member.pilot_last_seen_id monotonically up to seen inbox messages."""
+    locked = Membership.objects.select_for_update().only("pk", "group_id", "pilot_last_seen_id").get(pk=member.pk)
+    qs = Message.objects.filter(group_id=locked.group_id, recipient=locked)
+    if up_to_id is not None:
+        qs = qs.filter(pk__lte=max(0, int(up_to_id)))
+    latest_id = qs.order_by("-pk").values_list("pk", flat=True).first() or 0
+    if latest_id > locked.pilot_last_seen_id:
+        locked.pilot_last_seen_id = latest_id
+        locked.full_clean()
+        locked.save(update_fields=["pilot_last_seen_id"])
+    return locked.pilot_last_seen_id

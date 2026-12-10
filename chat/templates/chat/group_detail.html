@@ -3,36 +3,7 @@
 {% block page_layout %}flex h-dvh flex-col{% endblock %}
 {% block main_layout %}mx-auto flex min-h-0 w-full max-w-3xl flex-1 flex-col border-x border-stone-200 bg-white shadow-2xs{% endblock %}
 {% block content %}
-<header class="flex shrink-0 flex-wrap items-center justify-between gap-2.5 border-b border-stone-200 bg-white px-4 py-3">
-  <div class="min-w-0">
-    <a class="inline-flex items-center gap-1 text-xs font-medium text-teal-800 transition hover:text-teal-900"
-       href="{% url 'chat:group_list' %}">
-      <span aria-hidden="true">←</span>
-      <span>Your groups</span>
-    </a>
-    <div class="mt-0.5 flex flex-wrap items-center gap-2">
-      <h1 class="truncate text-lg font-semibold tracking-tight text-stone-900 sm:text-xl" title="{{ group.name }}">{{ group.name }}</h1>
-      <span class="badge badge-sm shrink-0 {% if group.payment_mode == 'demo' %}border-teal-800/20 bg-teal-50 text-teal-900{% else %}border-stone-200 bg-stone-100 text-stone-700{% endif %}">
-        {{ group.get_payment_mode_display }} payments
-      </span>
-    </div>
-  </div>
-  <div class="flex flex-wrap items-center gap-2">
-    <a class="btn btn-sm shrink-0 border-stone-300 bg-white text-stone-800 transition hover:bg-stone-100 active:scale-[0.98]"
-       href="{% url 'expenses:dashboard' group.pk %}">
-      Expenses
-    </a>
-    <a class="btn btn-sm shrink-0 border-0 bg-teal-800 text-white shadow-2xs transition hover:bg-teal-900 active:scale-[0.98]"
-       href="{% url 'expenses:expense_new' group.pk %}">
-      Request payment
-    </a>
-    <button class="btn btn-sm shrink-0 border-stone-300 bg-white text-stone-800 transition hover:bg-stone-100 active:scale-[0.98]"
-            type="button" id="open-members" aria-haspopup="dialog" aria-controls="members-dialog">
-      Members &amp; invite
-      <span class="badge badge-xs border-stone-200 bg-stone-100 text-stone-700 tabular-nums">{{ members|length }}</span>
-    </button>
-  </div>
-</header>
+{% include "chat/_group_header.html" %}
 
 <section id="chat-history" aria-label="Chat history" tabindex="0"
          class="min-h-0 flex-1 overflow-y-auto overscroll-contain bg-stone-50 px-4 py-4">
@@ -41,53 +12,9 @@
 </section>
 
 {% include "chat/_composer.html" %}
-
-<dialog id="members-dialog" class="modal" aria-labelledby="members-heading">
-  <section class="modal-box max-w-md border border-stone-200 bg-white">
-    <div class="flex items-center justify-between gap-3">
-      <h2 id="members-heading" class="text-xl font-semibold text-stone-900">Members &amp; invite</h2>
-      <form method="dialog">
-        <button class="btn btn-sm border-stone-300 bg-white text-stone-700 transition hover:bg-stone-100 active:scale-[0.98]" autofocus>Close</button>
-      </form>
-    </div>
-    <ul class="my-4 divide-y divide-stone-200">
-      {% for person in members %}
-        <li class="flex items-center gap-3 py-2.5">
-          <span aria-hidden="true"
-                class="grid size-8 shrink-0 place-items-center rounded-full {% if person.pk == member.pk %}bg-teal-800 text-white{% else %}bg-stone-100 text-stone-800{% endif %} text-sm font-semibold">
-            {{ person.display_name|slice:":1"|upper }}
-          </span>
-          <span class="break-all text-sm font-medium text-stone-900">{{ person.display_name }}{% if person.pk == member.pk %} (you){% endif %}</span>
-        </li>
-      {% endfor %}
-    </ul>
-    <div class="mb-4">
-      <h3 class="mb-2 text-sm font-medium text-stone-800">Your profile</h3>
-      {% include "chat/_upi_form.html" %}
-    </div>
-    <label class="text-sm font-medium text-stone-800" for="invite-link">Invite link</label>
-    <p id="invite-help" class="my-1.5 text-xs leading-relaxed text-stone-600">
-      Send this link to a friend. They can open it in their browser, sign in, and choose Join group.
-    </p>
-    <div class="flex items-center gap-2">
-      <input class="input input-bordered min-w-0 flex-1 border-stone-300 bg-stone-50 text-sm" id="invite-link"
-             aria-describedby="invite-help" value="{{ invite_url }}" readonly>
-      <button class="btn shrink-0 border-stone-300 bg-white text-stone-800 transition hover:bg-stone-100 active:scale-[0.98]"
-              id="copy-link" type="button">Copy link</button>
-    </div>
-    <p class="mt-2 min-h-[1.25rem] text-xs font-medium text-teal-800" id="copy-status" aria-live="polite"></p>
-  </section>
-</dialog>
+{% include "chat/_members_dialog.html" %}
 
 <script>
-  const membersDialog = document.getElementById("members-dialog");
-  document.getElementById("open-members").addEventListener("click", () => {
-    membersDialog.showModal();
-  });
-  {% if open_members_dialog %}
-  membersDialog.showModal();
-  {% endif %}
-
   const historyPanel = document.getElementById("chat-history");
   for (const item of historyPanel.querySelectorAll("[data-message-id]")) {
     item.dataset.initial = "1";
@@ -136,30 +63,6 @@
       composer.reset();
       syncComposer();
     }
-  });
-
-  const copyBtn = document.getElementById("copy-link");
-  const copyStatus = document.getElementById("copy-status");
-  let copyResetTimer;
-
-  copyBtn.addEventListener("click", async () => {
-    const input = document.getElementById("invite-link");
-    clearTimeout(copyResetTimer);
-    try {
-      await navigator.clipboard.writeText(input.value);
-      copyStatus.textContent = "Link copied to clipboard.";
-      copyBtn.textContent = "Copied!";
-      copyBtn.classList.add("border-0", "bg-teal-800", "text-white");
-      copyBtn.classList.remove("border-stone-300", "bg-white", "text-stone-800");
-    } catch {
-      input.select();
-      copyStatus.textContent = "Link selected. Copy it to share.";
-    }
-    copyResetTimer = setTimeout(() => {
-      copyBtn.textContent = "Copy link";
-      copyBtn.classList.remove("border-0", "bg-teal-800", "text-white");
-      copyBtn.classList.add("border-stone-300", "bg-white", "text-stone-800");
-    }, 2000);
   });
 </script>
 {% endblock %}

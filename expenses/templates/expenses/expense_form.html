@@ -32,6 +32,9 @@
   {% else %}
     <form method="post" enctype="multipart/form-data" class="expense-form mt-6 space-y-5">
       {% csrf_token %}
+      {% if source_draft %}
+        <input type="hidden" name="draft_id" value="{{ source_draft.request_id }}">
+      {% endif %}
 
       {% if form.non_field_errors %}
         <div role="alert" class="rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-sm text-red-900">
@@ -45,16 +48,21 @@
         {% if form.title.errors %}<div role="alert">{{ form.title.errors }}</div>{% endif %}
       </div>
 
-      <div class="grid gap-4 sm:grid-cols-2">
+      <div class="grid gap-4 sm:grid-cols-3">
         <div>
           <label class="field-label" for="{{ form.total_rupees.id_for_label }}">{{ form.total_rupees.label }}</label>
           {{ form.total_rupees }}
           {% if form.total_rupees.errors %}<div role="alert">{{ form.total_rupees.errors }}</div>{% endif %}
         </div>
         <div>
-          <label class="field-label" for="{{ form.deadline.id_for_label }}">{{ form.deadline.label }}</label>
-          {{ form.deadline }}
-          {% if form.deadline.errors %}<div role="alert">{{ form.deadline.errors }}</div>{% endif %}
+          <label class="field-label" for="{{ form.due_date.id_for_label }}">{{ form.due_date.label }}</label>
+          {{ form.due_date }}
+          {% if form.due_date.errors %}<div role="alert">{{ form.due_date.errors }}</div>{% endif %}
+        </div>
+        <div>
+          <label class="field-label" for="{{ form.due_time.id_for_label }}">{{ form.due_time.label }}</label>
+          {{ form.due_time }}
+          {% if form.due_time.errors %}<div role="alert">{{ form.due_time.errors }}</div>{% endif %}
         </div>
       </div>
 
@@ -144,10 +152,16 @@
 
       <div>
         <label class="field-label" for="{{ form.qr_file.id_for_label }}">{{ form.qr_file.label }}</label>
+        {% if source_draft %}
+          <p class="mb-2 text-xs text-teal-800">
+            Keeping your previewed QR unless you choose a new file below.
+          </p>
+        {% endif %}
         <input type="file"
                name="{{ form.qr_file.html_name }}"
                id="{{ form.qr_file.id_for_label }}"
                accept="image/png,image/jpeg,image/webp"
+               {% if form.qr_file.field.required %}required{% endif %}
                class="file-input file-input-bordered w-full border-stone-300 bg-white text-sm text-stone-700">
         {% if form.qr_file.errors %}<div role="alert">{{ form.qr_file.errors }}</div>{% endif %}
         <p class="helptext">
@@ -159,7 +173,7 @@
       </div>
 
       <button class="btn w-full border-0 bg-teal-800 text-white shadow-xs transition duration-150 hover:-translate-y-0.5 hover:bg-teal-900 active:scale-[0.98] disabled:opacity-70"
-              type="submit">Create expense request</button>
+              type="submit">Preview payment request</button>
     </form>
 
     <script>
