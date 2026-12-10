@@ -1,0 +1,168 @@
+{% load money %}
+<section aria-label="Summary" class="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-3">
+  <div class="rounded-xl border border-stone-200 bg-white p-4 shadow-2xs">
+    <p class="text-xs font-medium text-stone-600">Open to collect</p>
+    <p class="mt-1 text-2xl font-bold tracking-tight text-stone-900 tabular-nums">{{ summary.pending_paise|rupees }}</p>
+    <p class="mt-0.5 text-xs text-stone-500">{{ summary.open_count }} open {{ summary.open_count|pluralize:"expense,expenses" }}</p>
+  </div>
+  <div class="rounded-xl border border-stone-200 bg-white p-4 shadow-2xs">
+    <p class="text-xs font-medium text-stone-600">Collected</p>
+    <p class="mt-1 text-2xl font-bold tracking-tight text-teal-800 tabular-nums">{{ summary.collected_paise|rupees }}</p>
+    <p class="mt-0.5 text-xs text-stone-500">Across group shares</p>
+  </div>
+  <div class="col-span-2 rounded-xl border {% if summary.overdue_count %}border-red-200 bg-red-50/50{% else %}border-stone-200 bg-white{% endif %} p-4 shadow-2xs sm:col-span-1">
+    <p class="text-xs font-medium {% if summary.overdue_count %}text-red-900{% else %}text-stone-600{% endif %}">Overdue shares</p>
+    <p class="mt-1 text-2xl font-bold tracking-tight {% if summary.overdue_count %}text-red-900{% else %}text-stone-900{% endif %} tabular-nums">{{ summary.overdue_count }}</p>
+    <p class="mt-0.5 text-xs {% if summary.overdue_count %}text-red-800{% else %}text-stone-500{% endif %}">Past due time</p>
+  </div>
+</section>
+
+{% if summary.my_pending_paise %}
+  <div class="mt-4 rounded-xl border border-teal-800/20 bg-teal-50/70 px-4 py-3 text-sm text-teal-950">
+    Your total pending share in this group: <strong class="tabular-nums">{{ summary.my_pending_paise|rupees }}</strong>
+  </div>
+{% endif %}
+
+{% if not summary.cards %}
+  <section class="mt-6 rounded-2xl border border-dashed border-stone-300 bg-white p-8 text-center">
+    <h2 class="text-lg font-semibold text-stone-900">No expenses yet</h2>
+    <p class="mt-1 text-sm text-stone-600">
+      Paid for dinner, groceries, or tickets? Create an expense request to split it cleanly.
+    </p>
+    <a class="btn btn-sm mt-5 border-0 bg-teal-800 text-white hover:bg-teal-900"
+       href="{% url 'expenses:expense_new' group.pk %}">Request payment</a>
+  </section>
+{% else %}
+  <div class="mt-6 space-y-4">
+    {% for card in summary.cards %}
+      <article class="rounded-2xl border border-stone-200 bg-white p-5 shadow-2xs {% if card.expense.status == 'cancelled' %}opacity-75{% endif %}">
+        <div class="flex flex-wrap items-start justify-between gap-3">
+          <div class="min-w-0">
+            <div class="flex flex-wrap items-center gap-2">
+              <h2 class="text-lg font-semibold text-stone-900">{{ card.expense.title }}</h2>
+              {% if card.expense.status == "open" %}
+                <span class="badge badge-sm border-teal-800/20 bg-teal-50 text-teal-900">Open</span>
+              {% elif card.expense.status == "settled" %}
+                <span class="badge badge-sm border-emerald-200 bg-emerald-50 text-emerald-900">Settled</span>
+              {% else %}
+                <span class="badge badge-sm border-stone-300 bg-stone-100 text-stone-700">Cancelled</span>
+              {% endif %}
+              {% if card.has_overdue %}
+                <span class="badge badge-sm border-red-200 bg-red-50 text-red-900">Has overdue</span>
+              {% endif %}
+            </div>
+            <p class="mt-1 text-sm text-stone-600">
+              Paid by <span class="font-medium text-stone-800">{{ card.expense.payer.display_name }}{% if card.is_payer %} (you){% endif %}</span>
+              · Total <span class="font-semibold text-stone-900 tabular-nums">{{ card.expense.total_paise|rupees }}</span>
+              · Pay by <span class="font-medium text-stone-800">{{ card.expense.due_at|date:"j M Y, H:i" }} IST</span>
+            </p>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-2">
+            {% if card.expense.qr_image %}
+              <a class="btn btn-xs border-stone-300 bg-white text-stone-800 hover:bg-stone-100"
+                 href="{% url 'expenses:expense_qr' group.pk card.expense.pk %}" target="_blank" rel="noopener">
+                View QR
+              </a>
+            {% endif %}
+            {% if card.is_payer and card.expense.status == "open" %}
+              <form method="post" action="{% url 'expenses:expense_cancel' group.pk card.expense.pk %}"
+                    onsubmit="return confirm('Cancel this expense request?');">
+                {% csrf_token %}
+                <button class="btn btn-xs border-red-200 bg-red-50 text-red-900 hover:bg-red-100" type="submit">
+                  Cancel expense
+                </button>
+              </form>
+            {% endif %}
+          </div>
+        </div>
+
+        <div class="mt-4">
+          <div class="flex flex-wrap items-center justify-between gap-2 text-xs text-stone-600">
+            <span class="tabular-nums">Collected {{ card.collected_paise|rupees }} of {{ card.collectable_paise|rupees }} owed</span>
+            <span class="tabular-nums">{{ card.paid_count }} of {{ card.active_count }} paid</span>
+          </div>
+          <progress class="progress mt-1.5 h-2 w-full text-teal-800"
+                    value="{{ card.collected_paise }}"
+                    max="{{ card.collectable_paise|default:1 }}"></progress>
+        </div>
+
+        {% if card.expense.upi_uri %}
+          <p class="mt-3 text-xs text-stone-600">
+            <span class="badge badge-xs border-stone-200 bg-stone-100 text-stone-700">UPI ready</span>
+            Payment link extracted for this expense.
+          </p>
+        {% endif %}
+
+        {% if card.expense.qr_image %}
+          <details class="mt-3">
+            <summary class="cursor-pointer text-xs font-medium text-teal-800 hover:text-teal-900">Preview uploaded QR</summary>
+            <img src="{% url 'expenses:expense_qr' group.pk card.expense.pk %}"
+                 alt="UPI QR code for {{ card.expense.title }}"
+                 loading="lazy"
+                 class="mt-2 max-h-48 rounded-xl border border-stone-200 bg-stone-50 p-1.5">
+          </details>
+        {% endif %}
+
+        <ul class="mt-4 divide-y divide-stone-200 rounded-xl border border-stone-200 bg-stone-50/40">
+          {% for row in card.share_rows %}
+            <li class="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 {% if row.is_mine %}bg-teal-50/50{% endif %}">
+              <div class="flex min-w-0 items-center gap-2.5">
+                <span aria-hidden="true"
+                      class="grid size-7 shrink-0 place-items-center rounded-full {% if row.is_mine %}bg-teal-800 text-white{% else %}bg-stone-200 text-stone-800{% endif %} text-xs font-semibold">
+                  {{ row.share.member.display_name|slice:":1"|upper }}
+                </span>
+                <div class="min-w-0">
+                  <p class="truncate text-sm font-medium text-stone-900">
+                    {{ row.share.member.display_name }}{% if row.is_mine %} (you){% endif %}
+                  </p>
+                  {% if row.share.paid_via %}
+                    <p class="text-xs text-stone-500">via {{ row.share.get_paid_via_display }}</p>
+                  {% endif %}
+                </div>
+              </div>
+
+              <div class="flex flex-wrap items-center gap-2.5">
+                <span class="text-sm font-semibold text-stone-900 tabular-nums">{{ row.share.amount_paise|rupees }}</span>
+                {% if row.display_status == "paid" %}
+                  <span class="badge badge-sm border-emerald-200 bg-emerald-50 text-emerald-900">{{ row.display_label }}</span>
+                {% elif row.display_status == "overdue" %}
+                  <span class="badge badge-sm border-red-200 bg-red-50 text-red-900">{{ row.display_label }}</span>
+                {% elif row.display_status == "awaiting_review" %}
+                  <span class="badge badge-sm border-amber-200 bg-amber-50 text-amber-900">{{ row.display_label }}</span>
+                {% elif row.display_status == "waived" %}
+                  <span class="badge badge-sm border-stone-300 bg-stone-100 text-stone-600">{{ row.display_label }}</span>
+                {% else %}
+                  <span class="badge badge-sm border-stone-300 bg-white text-stone-700">{{ row.display_label }}</span>
+                {% endif %}
+
+                {% if group.payment_mode == "demo" and card.expense.status == "open" and row.share.status == "pending" %}
+                  {% if row.is_mine %}
+                    <form method="post" action="{% url 'share_pay_razorpay' group.pk row.share.pk %}">
+                      {% csrf_token %}
+                      <button type="submit"
+                              class="btn btn-xs border-0 bg-teal-800 text-white hover:bg-teal-900">
+                        Pay with Razorpay (demo)
+                      </button>
+                    </form>
+                  {% endif %}
+                  {% if row.is_mine or card.is_payer %}
+                    {% if row.share.razorpay_link_id %}
+                      <form method="post" action="{% url 'share_check_payment' group.pk row.share.pk %}">
+                        {% csrf_token %}
+                        <button type="submit"
+                                class="btn btn-xs border-stone-300 bg-white text-stone-800 hover:bg-stone-100">
+                          Check payment
+                        </button>
+                      </form>
+                    {% endif %}
+                  {% endif %}
+                {% endif %}
+              </div>
+            </li>
+          {% endfor %}
+        </ul>
+      </article>
+    {% endfor %}
+  </div>
+{% endif %}

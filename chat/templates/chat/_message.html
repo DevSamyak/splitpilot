@@ -67,18 +67,23 @@
               I've paid — upload screenshot
             </button>
             {% if group.payment_mode == "demo" %}
-              <button type="button"
-                      hidden
-                      disabled
-                      aria-hidden="true"
-                      class="btn btn-sm hidden border-0 bg-teal-800 text-white">
-                Pay with Razorpay (demo)
-              </button>
+              <form method="post" action="{% url 'share_pay_razorpay' group.pk card.share.pk %}">
+                {% csrf_token %}
+                <button type="submit"
+                        class="btn btn-sm border-0 bg-teal-800 text-white hover:bg-teal-900">
+                  Pay with Razorpay (demo)
+                </button>
+              </form>
             {% endif %}
           </div>
           <p id="upload-tip-{{ message.pk }}" class="mt-1.5 text-[11px] text-stone-500">
             Screenshot upload opens in Phase 6.
           </p>
+          {% if group.payment_mode == "demo" %}
+            <p class="mt-1 text-[11px] text-stone-500">
+              Standard Test Mode Payment Link — use simulated UPI if offered, or an available test method.
+            </p>
+          {% endif %}
         {% endif %}
       </div>
     {% endwith %}

@@ -104,3 +104,39 @@ def send_initial_requests(expense: Expense) -> int:
             details={"expense_id": locked_expense.pk, "messages_sent": sent_count},
         )
     return sent_count
+
+
+@transaction.atomic
+def notify_share_paid(*, share: ExpenseShare) -> Message | None:
+    """Idempotently send a private Pilot notice to the expense payer when a share is paid."""
+    if share.status != ExpenseShare.Status.PAID or share.paid_at is None:
+        return None
+
+    paid_at_iso = share.paid_at.isoformat()
+    if Message.objects.filter(
+        group=share.expense.group,
+        recipient=share.expense.payer,
+        kind=Message.Kind.PILOT,
+        payload__event="share_paid",
+        payload__share_id=share.pk,
+        payload__paid_at=paid_at_iso,
+    ).exists():
+        return None
+
+    text = (
+        f"{share.member.display_name} paid {format_rupees(share.amount_paise)} "
+        f"via {share.get_paid_via_display()} for {share.expense.title}."
+    )[:500]
+    return post_pilot_message(
+        group=share.expense.group,
+        recipient=share.expense.payer,
+        kind=Message.Kind.PILOT,
+        text=text,
+        payload={
+            "event": "share_paid",
+            "expense_id": share.expense_id,
+            "share_id": share.pk,
+            "via": share.paid_via,
+            "paid_at": paid_at_iso,
+        },
+    )

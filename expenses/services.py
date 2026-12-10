@@ -12,7 +12,7 @@ from django.utils import timezone
 from chat.models import ActivityLog, Group, Membership
 from .clock import ist_timezone, now as group_now
 from .models import Expense, ExpenseDraft, ExpenseShare
-from .notify import send_initial_requests
+from .notify import notify_share_paid, send_initial_requests
 from .splits import InvalidSplit, equal_split, validate_custom_split
 from .uploads import ValidatedQrUpload, validate_and_inspect_qr
 
@@ -374,8 +374,10 @@ def create_expense(
 
 
 @transaction.atomic
-def cancel_expense(*, expense: Expense, actor: Membership) -> Expense:
-    """Cancel an open expense; only the payer can cancel."""
+def cancel_expense(*, expense: Expense, actor: Membership, payment_provider=None) -> Expense:
+    """Cancel an open expense and any active unpaid payment links; only the payer can cancel."""
+    group_id = Expense.objects.values_list("group_id", flat=True).get(pk=expense.pk)
+    Group.objects.select_for_update().only("pk").get(pk=group_id)
     locked_expense = (
         Expense.objects.select_for_update()
         .select_related("group", "payer")
@@ -387,6 +389,22 @@ def cancel_expense(*, expense: Expense, actor: Membership) -> Expense:
         return locked_expense
     if locked_expense.status == Expense.Status.SETTLED:
         raise InvalidExpenseState("A settled expense cannot be cancelled.")
+
+    locked_shares = list(locked_expense.shares.select_for_update().order_by("pk"))
+    shares_with_links = [
+        share
+        for share in locked_shares
+        if share.status != ExpenseShare.Status.PAID and share.razorpay_link_id
+    ]
+    if shares_with_links:
+        from payments.services import cancel_share_payment_link
+
+        for share in shares_with_links:
+            cancel_share_payment_link(
+                share=share,
+                provider=payment_provider,
+                ignore_provider_error=True,
+            )
 
     locked_expense.status = Expense.Status.CANCELLED
     locked_expense.full_clean()
@@ -407,19 +425,22 @@ def mark_share_paid(
     share: ExpenseShare,
     via: str,
     actor: Membership | None = None,
+    payment_provider=None,
 ) -> ExpenseShare:
     """Idempotently mark a share paid and settle the expense when no unpaid shares remain."""
     if via not in ExpenseShare.PaidVia.values:
         raise InvalidExpenseState("Unsupported payment verification method.")
 
+    group_id = Expense.objects.values_list("group_id", flat=True).get(pk=share.expense_id)
+    Group.objects.select_for_update().only("pk").get(pk=group_id)
     locked_expense = (
         Expense.objects.select_for_update()
-        .select_related("group")
+        .select_related("group", "payer")
         .get(pk=share.expense_id)
     )
     locked_share = (
         ExpenseShare.objects.select_for_update()
-        .select_related("member")
+        .select_related("member", "expense", "expense__group", "expense__payer")
         .get(pk=share.pk, expense=locked_expense)
     )
 
@@ -431,6 +452,16 @@ def mark_share_paid(
         return locked_share
     if locked_share.status == ExpenseShare.Status.WAIVED:
         raise InvalidExpenseState("Revert a waived share to pending before marking it paid.")
+
+    if via != ExpenseShare.PaidVia.RAZORPAY and locked_share.razorpay_link_id:
+        from payments.services import cancel_share_payment_link
+
+        cancel_share_payment_link(
+            share=locked_share,
+            provider=payment_provider,
+            ignore_provider_error=True,
+        )
+        locked_share.refresh_from_db(fields=["razorpay_link_id", "razorpay_link_url"])
 
     locked_share.status = ExpenseShare.Status.PAID
     locked_share.paid_via = via
@@ -468,12 +499,94 @@ def mark_share_paid(
             details={"expense_id": locked_expense.pk, "title": locked_expense.title},
         )
 
+    if via == ExpenseShare.PaidVia.RAZORPAY:
+        notify_share_paid(share=locked_share)
+
     return locked_share
 
 
 @transaction.atomic
-def revert_share(*, share: ExpenseShare, actor: Membership) -> ExpenseShare:
+def waive_share(
+    *,
+    share: ExpenseShare,
+    actor: Membership,
+    payment_provider=None,
+) -> ExpenseShare:
+    """Idempotently waive an unpaid share and settle the expense if no unpaid shares remain."""
+    group_id = Expense.objects.values_list("group_id", flat=True).get(pk=share.expense_id)
+    Group.objects.select_for_update().only("pk").get(pk=group_id)
+    locked_expense = (
+        Expense.objects.select_for_update()
+        .select_related("group", "payer")
+        .get(pk=share.expense_id)
+    )
+    if actor.group_id != locked_expense.group_id or actor.pk != locked_expense.payer_id:
+        raise NotExpensePayer("Only the person who paid can waive a share.")
+    if locked_expense.status == Expense.Status.CANCELLED:
+        raise InvalidExpenseState("Cannot waive a share on a cancelled expense.")
+
+    locked_share = (
+        ExpenseShare.objects.select_for_update()
+        .select_related("member")
+        .get(pk=share.pk, expense=locked_expense)
+    )
+    if locked_share.status == ExpenseShare.Status.WAIVED:
+        return locked_share
+    if locked_share.status == ExpenseShare.Status.PAID:
+        raise InvalidExpenseState("Cannot waive a share that has already been paid.")
+
+    if locked_share.razorpay_link_id:
+        from payments.services import cancel_share_payment_link
+
+        cancel_share_payment_link(
+            share=locked_share,
+            provider=payment_provider,
+            ignore_provider_error=True,
+        )
+        locked_share.refresh_from_db(fields=["razorpay_link_id", "razorpay_link_url"])
+
+    locked_share.status = ExpenseShare.Status.WAIVED
+    locked_share.paid_at = None
+    locked_share.paid_via = ""
+    locked_share.full_clean()
+    locked_share.save()
+
+    ActivityLog.objects.create(
+        group=locked_expense.group,
+        actor=actor,
+        action="share_waived",
+        details={
+            "expense_id": locked_expense.pk,
+            "share_id": locked_share.pk,
+            "member_id": locked_share.member_id,
+        },
+    )
+
+    has_remaining = (
+        locked_expense.shares.filter(
+            status__in=[ExpenseShare.Status.PENDING, ExpenseShare.Status.AWAITING_REVIEW]
+        )
+        .exists()
+    )
+    if not has_remaining and locked_expense.status != Expense.Status.SETTLED:
+        locked_expense.status = Expense.Status.SETTLED
+        locked_expense.full_clean()
+        locked_expense.save()
+        ActivityLog.objects.create(
+            group=locked_expense.group,
+            actor=actor,
+            action="expense_settled",
+            details={"expense_id": locked_expense.pk, "title": locked_expense.title},
+        )
+
+    return locked_share
+
+
+@transaction.atomic
+def revert_share(*, share: ExpenseShare, actor: Membership, payment_provider=None) -> ExpenseShare:
     """Idempotently revert a share back to pending; only the payer can revert."""
+    group_id = Expense.objects.values_list("group_id", flat=True).get(pk=share.expense_id)
+    Group.objects.select_for_update().only("pk").get(pk=group_id)
     locked_expense = (
         Expense.objects.select_for_update()
         .select_related("group")
@@ -493,6 +606,20 @@ def revert_share(*, share: ExpenseShare, actor: Membership) -> ExpenseShare:
         return locked_share
 
     previous_status = locked_share.status
+    if locked_share.razorpay_link_id:
+        if previous_status != ExpenseShare.Status.PAID:
+            from payments.services import cancel_share_payment_link
+
+            cancel_share_payment_link(
+                share=locked_share,
+                provider=payment_provider,
+                ignore_provider_error=True,
+            )
+            locked_share.refresh_from_db(fields=["razorpay_link_id", "razorpay_link_url"])
+        else:
+            locked_share.razorpay_link_id = ""
+            locked_share.razorpay_link_url = ""
+
     locked_share.status = ExpenseShare.Status.PENDING
     locked_share.paid_at = None
     locked_share.paid_via = ""

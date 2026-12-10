@@ -1,5 +1,6 @@
 import os
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import dj_database_url
 from django.core.exceptions import ImproperlyConfigured
@@ -39,6 +40,23 @@ if RAZORPAY_KEY_ID and not RAZORPAY_KEY_ID.startswith("rzp_test_"):
     raise ImproperlyConfigured("Only Razorpay Test Mode keys (rzp_test_*) are allowed.")
 RAZORPAY_KEY_SECRET = os.environ.get("RAZORPAY_KEY_SECRET", "").strip()
 RAZORPAY_WEBHOOK_SECRET = os.environ.get("RAZORPAY_WEBHOOK_SECRET", "").strip()
+
+raw_public_base_url = os.environ.get("PUBLIC_BASE_URL", "").strip().rstrip("/")
+if raw_public_base_url:
+    parsed_public_url = urlsplit(raw_public_base_url)
+    if (
+        parsed_public_url.scheme not in {"http", "https"}
+        or not parsed_public_url.netloc
+        or parsed_public_url.path not in {"", "/"}
+        or parsed_public_url.query
+        or parsed_public_url.fragment
+    ):
+        raise ImproperlyConfigured(
+            "PUBLIC_BASE_URL must be an HTTP(S) origin URL (e.g. https://your-app.onrender.com)."
+        )
+    if not DEBUG and parsed_public_url.scheme != "https":
+        raise ImproperlyConfigured("PUBLIC_BASE_URL must use https:// when DJANGO_DEBUG=0.")
+PUBLIC_BASE_URL = raw_public_base_url
 
 INSTALLED_APPS = [
     "django.contrib.admin",

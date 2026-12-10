@@ -76,6 +76,24 @@ def dashboard(request, group_id: int):
 
 
 @login_required
+@require_GET
+def dashboard_partial(request, group_id: int):
+    member = get_membership_or_404(request.user, group_id)
+    summary = build_dashboard_summary(member.group, member)
+    return render(
+        request,
+        "expenses/_dashboard_content.html",
+        {
+            "group": member.group,
+            "member": member,
+            "summary": summary,
+            "group_now": group_now(member.group),
+            "group_today": group_today(member.group),
+        },
+    )
+
+
+@login_required
 @require_http_methods(["GET", "POST"])
 def expense_new(request, group_id: int):
     member = get_membership_or_404(request.user, group_id)

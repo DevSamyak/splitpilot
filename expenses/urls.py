@@ -5,6 +5,7 @@ from . import views
 app_name = "expenses"
 urlpatterns = [
     path("groups/<int:group_id>/expenses/", views.dashboard, name="dashboard"),
+    path("groups/<int:group_id>/expenses/partial/", views.dashboard_partial, name="dashboard_partial"),
     path("groups/<int:group_id>/expenses/new/", views.expense_new, name="expense_new"),
     path("groups/<int:group_id>/expenses/preview/<uuid:request_id>/", views.expense_preview, name="expense_preview"),
     path("groups/<int:group_id>/expenses/confirm/", views.expense_confirm, name="expense_confirm"),

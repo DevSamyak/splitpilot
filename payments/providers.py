@@ -79,6 +79,16 @@ class RazorpayProvider:
             raise PaymentProviderError("Payment link ID is required.")
         self._call_sdk(self._get_client().payment_link.cancel, link_id, timeout=self._timeout)
 
+    def fetch_link(self, link_id: str) -> dict[str, Any]:
+        """Fetch current status and details for a Razorpay Payment Link."""
+        link_id = link_id.strip()
+        if not link_id:
+            raise PaymentProviderError("Payment link ID is required.")
+        response = self._call_sdk(self._get_client().payment_link.fetch, link_id, timeout=self._timeout)
+        if not isinstance(response, dict) or not response.get("id"):
+            raise PaymentProviderError("Razorpay returned an incomplete payment link response.")
+        return response
+
     def verify_signature(self, raw_body: str, signature: str) -> None:
         """Verify a Razorpay webhook signature against the raw UTF-8 request body."""
         secret = self._webhook_secret.strip()
@@ -114,6 +124,14 @@ class RazorpayProvider:
             raise PaymentProviderError("Razorpay API request failed.") from exc
 
 
+def get_payment_provider() -> RazorpayProvider:
+    """Return the configured payment provider instance (or a test factory override)."""
+    factory = getattr(settings, "PAYMENT_PROVIDER_FACTORY", None)
+    if callable(factory):
+        return factory()
+    return RazorpayProvider()
+
+
 def create_link(
     *,
     amount_paise: int,
@@ -122,7 +140,7 @@ def create_link(
     callback_url: str,
 ) -> tuple[str, str]:
     """Create a Razorpay Test Mode Payment Link using configured settings."""
-    return RazorpayProvider().create_link(
+    return get_payment_provider().create_link(
         amount_paise=amount_paise,
         reference_id=reference_id,
         description=description,
@@ -132,7 +150,12 @@ def create_link(
 
 def cancel_link(link_id: str) -> None:
     """Cancel a Razorpay Payment Link using configured settings."""
-    RazorpayProvider().cancel_link(link_id)
+    get_payment_provider().cancel_link(link_id)
+
+
+def fetch_link(link_id: str) -> dict[str, Any]:
+    """Fetch a Razorpay Payment Link using configured settings."""
+    return get_payment_provider().fetch_link(link_id)
 
 
 def verify_signature(raw_body: str, signature: str) -> None:
