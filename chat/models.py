@@ -24,6 +24,7 @@ class Group(models.Model):
     invite_token = models.CharField(max_length=64, unique=True, default=secrets.token_urlsafe, editable=False)
     payment_mode = models.CharField(max_length=4, choices=PaymentMode, default=PaymentMode.DEMO)
     simulated_today = models.DateField(null=True, blank=True)
+    simulated_now = models.DateTimeField(null=True, blank=True)
     created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
 
     class Meta:
@@ -33,12 +34,18 @@ class Group(models.Model):
                 condition=models.Q(payment_mode="demo") | models.Q(simulated_today__isnull=True),
                 name="valid_group_simulated_today",
             ),
+            models.CheckConstraint(
+                condition=models.Q(payment_mode="demo") | models.Q(simulated_now__isnull=True),
+                name="valid_group_simulated_now",
+            ),
         ]
 
     def clean(self) -> None:
         super().clean()
-        if self.payment_mode != self.PaymentMode.DEMO and self.simulated_today is not None:
-            raise ValidationError({"simulated_today": "Only demo groups can simulate time."})
+        if self.payment_mode != self.PaymentMode.DEMO and (
+            self.simulated_today is not None or self.simulated_now is not None
+        ):
+            raise ValidationError({"simulated_now": "Only demo groups can simulate time."})
 
 
 class Membership(models.Model):

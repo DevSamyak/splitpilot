@@ -2,9 +2,12 @@
 <div class="chat-bubble w-full max-w-md border border-line border-l-[3px] border-l-warn bg-surface p-4 text-ink shadow-2xs transition duration-150">
   <div class="flex flex-wrap items-start justify-between gap-2">
     <div class="min-w-0">
-      <p class="inline-flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wide text-warn">
+      <p class="inline-flex flex-wrap items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-warn">
         <svg class="size-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>
         <span>Payment reminder · {{ card.expense.group.name }}</span>
+        {% if card.is_simulated %}
+          <span class="badge badge-xs border-pilot/30 bg-pilot-tint text-pilot normal-case">Simulated time</span>
+        {% endif %}
       </p>
       <h2 class="mt-0.5 text-base font-bold text-ink">{{ card.expense.title }}</h2>
     </div>
@@ -18,9 +21,12 @@
   </div>
 
   <p class="mt-2 rounded-lg bg-warn/10 px-3 py-2 text-xs leading-relaxed text-ink">
-    {% if card.is_debtor %}
+    {% if card.reminder_kind == "manual" or card.reminder_kind == "overdue" %}
+      {{ message.text }}
+    {% elif card.is_debtor %}
       {{ card.share.member.display_name }}, your <strong class="tabular-nums">{{ card.share.amount_paise|rupees }}</strong>
       {{ card.expense.title }} share is due to {{ card.expense.payer.display_name }} at {{ card.expense.due_at|date:"H:i" }} IST.
+      {% if card.has_qr %}Please use {{ card.expense.payer.display_name }}'s QR below.{% endif %}
     {% else %}
       Reminder sent to {{ card.share.member.display_name }} for {{ card.expense.title }} (<span class="tabular-nums">{{ card.share.amount_paise|rupees }}</span>).
     {% endif %}

@@ -148,6 +148,86 @@
       });
     }
 
+    // 2c. Proof screenshot upload modal & quick rejection chips
+    const proofDialog = document.getElementById("proof-upload-dialog");
+    const proofForm = document.getElementById("proof-upload-form");
+    const proofMeta = document.getElementById("proof-upload-meta");
+    const proofInput = document.getElementById("proof-upload-input");
+    const proofPreviewWrap = document.getElementById("proof-preview-wrap");
+    const proofPreviewImg = document.getElementById("proof-preview-img");
+    const proofPreviewName = document.getElementById("proof-preview-name");
+    let proofObjectUrl = null;
+
+    function resetProofPreview() {
+      if (proofObjectUrl) {
+        URL.revokeObjectURL(proofObjectUrl);
+        proofObjectUrl = null;
+      }
+      if (proofPreviewWrap) proofPreviewWrap.hidden = true;
+      if (proofPreviewImg) proofPreviewImg.src = "";
+      if (proofPreviewName) proofPreviewName.textContent = "";
+    }
+
+    document.addEventListener("click", (event) => {
+      const uploadTrigger = event.target.closest("[data-proof-upload-url]");
+      if (uploadTrigger && proofDialog && proofForm) {
+        proofForm.action = uploadTrigger.dataset.proofUploadUrl || "";
+        proofForm.reset();
+        resetProofPreview();
+        const title = uploadTrigger.dataset.proofTitle || "this expense";
+        const amount = uploadTrigger.dataset.proofAmount || "";
+        const payer = uploadTrigger.dataset.proofPayer || "the payer";
+        const attempts = uploadTrigger.dataset.proofAttempts || "";
+        if (proofMeta) {
+          const attemptsNote = attempts ? ` · Attempts used: ${attempts}` : "";
+          proofMeta.textContent = `For ${title} (${amount}) to ${payer}${attemptsNote}`;
+        }
+        if (typeof proofDialog.showModal === "function") {
+          proofDialog.showModal();
+        }
+        return;
+      }
+
+      if (event.target.closest("[data-close-proof-dialog]") && proofDialog) {
+        if (typeof proofDialog.close === "function") proofDialog.close();
+        return;
+      }
+
+      const reasonChip = event.target.closest("[data-reject-reason]");
+      if (reasonChip) {
+        const form = reasonChip.closest("form");
+        const input = form && form.querySelector('input[name="reason"]');
+        if (input) {
+          input.value = reasonChip.dataset.rejectReason || "";
+          input.focus();
+        }
+      }
+    });
+
+    if (proofDialog) {
+      proofDialog.addEventListener("click", (event) => {
+        if (event.target === proofDialog && typeof proofDialog.close === "function") {
+          proofDialog.close();
+        }
+      });
+      proofDialog.addEventListener("close", resetProofPreview);
+    }
+
+    if (proofInput) {
+      proofInput.addEventListener("change", () => {
+        resetProofPreview();
+        const file = proofInput.files && proofInput.files[0];
+        if (!file || !proofPreviewWrap || !proofPreviewImg) return;
+        proofObjectUrl = URL.createObjectURL(file);
+        proofPreviewImg.src = proofObjectUrl;
+        if (proofPreviewName) {
+          const sizeKb = Math.max(1, Math.round(file.size / 1024));
+          proofPreviewName.textContent = `${file.name} (${sizeKb} KB)`;
+        }
+        proofPreviewWrap.hidden = false;
+      });
+    }
+
     // 3. Favicon dot + unread title badge
     function updateFavicon(unreadCount) {
       const canvas = document.createElement("canvas");

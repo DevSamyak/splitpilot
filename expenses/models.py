@@ -19,6 +19,13 @@ def draft_qr_upload_to(instance: "ExpenseDraft", filename: str) -> str:
     return f"expenses/drafts/group_{instance.group_id}/{uuid.uuid4().hex}.{ext}"
 
 
+def proof_image_upload_to(instance: "PaymentProof", filename: str) -> str:
+    ext = filename.rsplit(".", 1)[-1].lower() if "." in filename else "png"
+    if ext not in {"png", "jpg", "webp"}:
+        ext = "png"
+    return f"expenses/proofs/share_{instance.share_id}/{uuid.uuid4().hex}.{ext}"
+
+
 class Expense(models.Model):
     class Status(models.TextChoices):
         OPEN = "open", "Open"
@@ -177,3 +184,107 @@ class ExpenseDraft(models.Model):
         super().clean()
         if self.payer_id and self.group_id and self.payer.group_id != self.group_id:
             raise ValidationError({"payer": "Payer must belong to this group."})
+
+
+class PaymentProof(models.Model):
+    class Verdict(models.TextChoices):
+        AWAITING_REVIEW = "awaiting_review", "Awaiting review"
+        CONFIRMED = "confirmed", "Confirmed"
+        REJECTED = "rejected", "Rejected"
+
+    share = models.ForeignKey(ExpenseShare, related_name="proofs", on_delete=models.CASCADE)
+    image = models.ImageField(upload_to=proof_image_upload_to)
+    image_sha256 = models.CharField(max_length=64, db_index=True)
+    extracted = models.JSONField(default=dict, blank=True)
+    verdict = models.CharField(max_length=20, choices=Verdict, default=Verdict.AWAITING_REVIEW)
+    reasons = models.JSONField(default=list, blank=True)
+    utr = models.CharField(max_length=64, blank=True, default="")
+    note = models.CharField(max_length=200, blank=True, default="")
+    reviewed_by = models.ForeignKey(
+        "chat.Membership",
+        null=True,
+        blank=True,
+        related_name="reviewed_proofs",
+        on_delete=models.PROTECT,
+    )
+    reviewed_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at", "-pk"]
+        indexes = [
+            models.Index(fields=["share", "-created_at", "-id"], name="proof_share_created_idx"),
+        ]
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(verdict__in=["awaiting_review", "confirmed", "rejected"]),
+                name="proof_valid_verdict",
+            ),
+            models.UniqueConstraint(
+                fields=["share"],
+                condition=models.Q(verdict="awaiting_review"),
+                name="unique_awaiting_proof_per_share",
+            ),
+            models.UniqueConstraint(
+                fields=["utr"],
+                condition=~models.Q(utr=""),
+                name="unique_nonblank_proof_utr",
+            ),
+        ]
+
+    def clean(self) -> None:
+        super().clean()
+        if self.reviewed_by_id and self.share_id:
+            expense = self.share.expense
+            if self.reviewed_by.group_id != expense.group_id or self.reviewed_by_id != expense.payer_id:
+                raise ValidationError({"reviewed_by": "Only the expense payer can review a proof."})
+        if self.verdict == self.Verdict.AWAITING_REVIEW:
+            if self.reviewed_at is not None or self.reviewed_by_id is not None:
+                raise ValidationError("Awaiting review proofs must not record a reviewer or review time.")
+        elif self.verdict == self.Verdict.CONFIRMED and self.reviewed_at is None:
+            raise ValidationError("Confirmed proofs require reviewed_at.")
+
+    def __str__(self) -> str:
+        return f"Proof #{self.pk} for share #{self.share_id} ({self.verdict})"
+
+
+class ReminderLog(models.Model):
+    class Kind(models.TextChoices):
+        HEADS_UP = "heads_up", "Heads-up"
+        OVERDUE = "overdue", "Overdue"
+        ESCALATION = "escalation", "Escalation"
+
+    share = models.ForeignKey(ExpenseShare, related_name="reminder_logs", on_delete=models.CASCADE)
+    sent_on = models.DateField()
+    kind = models.CharField(max_length=16, choices=Kind)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at", "-pk"]
+        indexes = [
+            models.Index(fields=["share", "kind", "sent_on"], name="reminder_share_kind_date_idx"),
+        ]
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(kind__in=["heads_up", "overdue", "escalation"]),
+                name="reminder_valid_kind",
+            ),
+            models.UniqueConstraint(
+                fields=["share"],
+                condition=models.Q(kind="heads_up"),
+                name="unique_heads_up_per_share",
+            ),
+            models.UniqueConstraint(
+                fields=["share", "sent_on"],
+                condition=models.Q(kind="overdue"),
+                name="unique_overdue_per_share_date",
+            ),
+            models.UniqueConstraint(
+                fields=["share"],
+                condition=models.Q(kind="escalation"),
+                name="unique_escalation_per_share",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"Reminder ({self.kind}) for share #{self.share_id} on {self.sent_on}"

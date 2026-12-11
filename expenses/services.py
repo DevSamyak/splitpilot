@@ -5,16 +5,22 @@ from pathlib import Path
 from urllib.parse import quote
 import uuid
 
+from django.conf import settings
 from django.core.files.base import ContentFile
 from django.db import transaction
 from django.utils import timezone
 
 from chat.models import ActivityLog, Group, Membership
 from .clock import ist_timezone, now as group_now
-from .models import Expense, ExpenseDraft, ExpenseShare
-from .notify import notify_share_paid, send_initial_requests
+from .models import Expense, ExpenseDraft, ExpenseShare, PaymentProof
+from .notify import (
+    notify_proof_rejected,
+    notify_proof_submitted,
+    notify_share_paid,
+    send_initial_requests,
+)
 from .splits import InvalidSplit, equal_split, validate_custom_split
-from .uploads import ValidatedQrUpload, validate_and_inspect_qr
+from .uploads import ValidatedQrUpload, validate_and_inspect_qr, validate_proof_upload
 
 
 class InvalidExpense(ValueError):
@@ -27,6 +33,18 @@ class NotExpensePayer(ValueError):
 
 class InvalidExpenseState(ValueError):
     """Raised when an expense or share state transition is not permitted."""
+
+
+class NotShareDebtor(ValueError):
+    """Raised when someone other than the assigned debtor attempts a debtor-only action."""
+
+
+class ProofError(ValueError):
+    """Raised when a payment screenshot submission or review fails validation."""
+
+
+class DuplicateProofError(ProofError):
+    """Raised when an uploaded screenshot matches a hash already submitted."""
 
 
 @dataclass(frozen=True)
@@ -406,6 +424,12 @@ def cancel_expense(*, expense: Expense, actor: Membership, payment_provider=None
                 ignore_provider_error=True,
             )
 
+    _close_open_proofs_for_shares(
+        share_ids=[share.pk for share in locked_shares],
+        reason="Expense was cancelled.",
+        actor=actor,
+    )
+
     locked_expense.status = Expense.Status.CANCELLED
     locked_expense.full_clean()
     locked_expense.save()
@@ -462,6 +486,13 @@ def mark_share_paid(
             ignore_provider_error=True,
         )
         locked_share.refresh_from_db(fields=["razorpay_link_id", "razorpay_link_url"])
+
+    if via != ExpenseShare.PaidVia.SCREENSHOT:
+        _close_open_proofs_for_shares(
+            share_ids=[locked_share.pk],
+            reason=f"Share was settled via {via} before proof review completed.",
+            actor=actor if actor and actor.pk == locked_expense.payer_id else None,
+        )
 
     locked_share.status = ExpenseShare.Status.PAID
     locked_share.paid_via = via
@@ -546,6 +577,12 @@ def waive_share(
         )
         locked_share.refresh_from_db(fields=["razorpay_link_id", "razorpay_link_url"])
 
+    _close_open_proofs_for_shares(
+        share_ids=[locked_share.pk],
+        reason="Share was waived by payer.",
+        actor=actor,
+    )
+
     locked_share.status = ExpenseShare.Status.WAIVED
     locked_share.paid_at = None
     locked_share.paid_via = ""
@@ -621,6 +658,12 @@ def revert_share(*, share: ExpenseShare, actor: Membership, payment_provider=Non
             locked_share.razorpay_link_id = ""
             locked_share.razorpay_link_url = ""
 
+    _close_open_proofs_for_shares(
+        share_ids=[locked_share.pk],
+        reason="Share was reverted to pending by payer.",
+        actor=actor,
+    )
+
     locked_share.status = ExpenseShare.Status.PENDING
     locked_share.paid_at = None
     locked_share.paid_via = ""
@@ -644,3 +687,276 @@ def revert_share(*, share: ExpenseShare, actor: Membership, payment_provider=Non
         },
     )
     return locked_share
+
+
+def _close_open_proofs_for_shares(
+    *,
+    share_ids: list[int],
+    reason: str,
+    actor: Membership | None = None,
+) -> None:
+    """Reject any open awaiting_review proofs on shares that were settled, waived, reverted, or cancelled."""
+    if not share_ids:
+        return
+    open_proofs = list(
+        PaymentProof.objects.select_for_update()
+        .filter(share_id__in=share_ids, verdict=PaymentProof.Verdict.AWAITING_REVIEW)
+        .order_by("pk")
+    )
+    if not open_proofs:
+        return
+    closed_at = timezone.now()
+    for proof in open_proofs:
+        proof.verdict = PaymentProof.Verdict.REJECTED
+        proof.reasons = [reason]
+        proof.reviewed_by = actor
+        proof.reviewed_at = closed_at
+        proof.full_clean()
+        proof.save()
+
+
+@transaction.atomic
+def submit_payment_proof(
+    *,
+    share: ExpenseShare,
+    actor: Membership,
+    uploaded_file,
+    note: str = "",
+) -> PaymentProof:
+    """Validate and store a debtor's payment screenshot and route it to the payer for review."""
+    if uploaded_file is None:
+        raise ProofError("Choose a PNG, JPEG, or WebP screenshot to upload.")
+
+    cleaned_note = (note or "").strip()
+    if len(cleaned_note) > 200 or "\x00" in cleaned_note:
+        raise ProofError("Optional note must be 200 characters or fewer.")
+
+    group_id = Expense.objects.values_list("group_id", flat=True).get(pk=share.expense_id)
+    Group.objects.select_for_update().only("pk").get(pk=group_id)
+    locked_expense = (
+        Expense.objects.select_for_update()
+        .select_related("group", "payer", "payer__user")
+        .get(pk=share.expense_id)
+    )
+    locked_share = (
+        ExpenseShare.objects.select_for_update()
+        .select_related("member", "member__user", "expense", "expense__group", "expense__payer")
+        .get(pk=share.pk, expense=locked_expense)
+    )
+    locked_share.expense = locked_expense
+
+    if actor.group_id != locked_expense.group_id or actor.pk != locked_share.member_id:
+        raise NotShareDebtor("Only the debtor assigned to this share can upload a payment screenshot.")
+    if locked_expense.status != Expense.Status.OPEN:
+        raise InvalidExpenseState("You can only upload proof for an open expense.")
+    if locked_share.status == ExpenseShare.Status.AWAITING_REVIEW:
+        raise InvalidExpenseState("A screenshot for this share is already awaiting review.")
+    if locked_share.status != ExpenseShare.Status.PENDING:
+        raise InvalidExpenseState("Only pending shares accept a payment screenshot.")
+
+    existing_proofs = list(
+        PaymentProof.objects.select_for_update()
+        .filter(share=locked_share)
+        .order_by("-created_at", "-pk")
+    )
+    if any(p.verdict == PaymentProof.Verdict.AWAITING_REVIEW for p in existing_proofs):
+        raise InvalidExpenseState("A screenshot for this share is already awaiting review.")
+    if len(existing_proofs) >= settings.PROOF_MAX_ATTEMPTS:
+        raise ProofError(
+            f"Maximum of {settings.PROOF_MAX_ATTEMPTS} screenshot attempts reached for this share."
+        )
+
+    validated = validate_proof_upload(uploaded_file)
+
+    if any(p.image_sha256 == validated.sha256 for p in existing_proofs):
+        raise DuplicateProofError(
+            "You already uploaded this screenshot for this share. Choose a different image."
+        )
+    # Never expose which share, expense, or group previously used a matching image hash.
+    if PaymentProof.objects.filter(image_sha256=validated.sha256).exclude(share=locked_share).exists():
+        raise DuplicateProofError(
+            "This image cannot be reused. Upload the payment screenshot for this transfer."
+        )
+
+    proof = PaymentProof(
+        share=locked_share,
+        image=validated.content_file,
+        image_sha256=validated.sha256,
+        note=cleaned_note,
+    )
+    proof.full_clean()
+    proof.save()
+
+    locked_share.status = ExpenseShare.Status.AWAITING_REVIEW
+    locked_share.full_clean()
+    locked_share.save()
+
+    ActivityLog.objects.create(
+        group=locked_expense.group,
+        actor=actor,
+        action="payment_proof_submitted",
+        details={
+            "expense_id": locked_expense.pk,
+            "share_id": locked_share.pk,
+            "proof_id": proof.pk,
+        },
+    )
+
+    notify_proof_submitted(proof=proof)
+    return proof
+
+
+@transaction.atomic
+def confirm_payment_proof(
+    *,
+    proof: PaymentProof,
+    actor: Membership,
+    payment_provider=None,
+) -> PaymentProof:
+    """Allow only the expense payer to confirm a screenshot proof and settle the share."""
+    expense_id = PaymentProof.objects.values_list("share__expense_id", flat=True).get(pk=proof.pk)
+    group_id = Expense.objects.values_list("group_id", flat=True).get(pk=expense_id)
+    Group.objects.select_for_update().only("pk").get(pk=group_id)
+    locked_expense = (
+        Expense.objects.select_for_update()
+        .select_related("group", "payer", "payer__user")
+        .get(pk=expense_id)
+    )
+    locked_share = (
+        ExpenseShare.objects.select_for_update()
+        .select_related("member", "member__user", "expense", "expense__group", "expense__payer")
+        .get(pk=proof.share_id, expense=locked_expense)
+    )
+    locked_proof = (
+        PaymentProof.objects.select_for_update()
+        .select_related("share")
+        .get(pk=proof.pk, share=locked_share)
+    )
+    locked_share.expense = locked_expense
+    locked_proof.share = locked_share
+
+    if actor.group_id != locked_expense.group_id or actor.pk != locked_expense.payer_id:
+        raise NotExpensePayer("Only the expense payer can confirm this payment screenshot.")
+
+    if (
+        locked_proof.verdict == PaymentProof.Verdict.CONFIRMED
+        and locked_share.status == ExpenseShare.Status.PAID
+    ):
+        return locked_proof
+
+    if locked_expense.status == Expense.Status.CANCELLED:
+        raise InvalidExpenseState("Cannot confirm a screenshot on a cancelled expense.")
+    if locked_share.status == ExpenseShare.Status.PAID:
+        raise InvalidExpenseState("This share was already settled before the screenshot was confirmed.")
+    if (
+        locked_proof.verdict != PaymentProof.Verdict.AWAITING_REVIEW
+        or locked_share.status != ExpenseShare.Status.AWAITING_REVIEW
+    ):
+        raise InvalidExpenseState("This screenshot is no longer awaiting review.")
+
+    locked_proof.verdict = PaymentProof.Verdict.CONFIRMED
+    locked_proof.reviewed_by = actor
+    locked_proof.reviewed_at = timezone.now()
+    locked_proof.full_clean()
+    locked_proof.save()
+
+    ActivityLog.objects.create(
+        group=locked_expense.group,
+        actor=actor,
+        action="payment_proof_confirmed",
+        details={
+            "expense_id": locked_expense.pk,
+            "share_id": locked_share.pk,
+            "proof_id": locked_proof.pk,
+            "member_id": locked_share.member_id,
+        },
+    )
+
+    mark_share_paid(
+        share=locked_share,
+        via=ExpenseShare.PaidVia.SCREENSHOT,
+        actor=actor,
+        payment_provider=payment_provider,
+    )
+    return locked_proof
+
+
+@transaction.atomic
+def reject_payment_proof(
+    *,
+    proof: PaymentProof,
+    actor: Membership,
+    reason: str,
+) -> PaymentProof:
+    """Allow only the expense payer to reject a screenshot with a reason and restore pending status."""
+    clean_reason = (reason or "").strip()
+    if not 1 <= len(clean_reason) <= 200 or "\x00" in clean_reason:
+        raise ProofError("Enter a rejection reason between 1 and 200 characters.")
+
+    expense_id = PaymentProof.objects.values_list("share__expense_id", flat=True).get(pk=proof.pk)
+    group_id = Expense.objects.values_list("group_id", flat=True).get(pk=expense_id)
+    Group.objects.select_for_update().only("pk").get(pk=group_id)
+    locked_expense = (
+        Expense.objects.select_for_update()
+        .select_related("group", "payer", "payer__user")
+        .get(pk=expense_id)
+    )
+    locked_share = (
+        ExpenseShare.objects.select_for_update()
+        .select_related("member", "member__user", "expense", "expense__group", "expense__payer")
+        .get(pk=proof.share_id, expense=locked_expense)
+    )
+    locked_proof = (
+        PaymentProof.objects.select_for_update()
+        .select_related("share")
+        .get(pk=proof.pk, share=locked_share)
+    )
+    locked_share.expense = locked_expense
+    locked_proof.share = locked_share
+
+    if actor.group_id != locked_expense.group_id or actor.pk != locked_expense.payer_id:
+        raise NotExpensePayer("Only the expense payer can reject this payment screenshot.")
+
+    if locked_expense.status != Expense.Status.OPEN:
+        raise InvalidExpenseState("Cannot reject a screenshot on a closed or cancelled expense.")
+
+    if (
+        locked_proof.verdict == PaymentProof.Verdict.REJECTED
+        and locked_share.status == ExpenseShare.Status.PENDING
+    ):
+        return locked_proof
+
+    if locked_share.status == ExpenseShare.Status.PAID:
+        raise InvalidExpenseState("This share was already settled before the screenshot was rejected.")
+    if (
+        locked_proof.verdict != PaymentProof.Verdict.AWAITING_REVIEW
+        or locked_share.status != ExpenseShare.Status.AWAITING_REVIEW
+    ):
+        raise InvalidExpenseState("This screenshot is no longer awaiting review.")
+
+    locked_proof.verdict = PaymentProof.Verdict.REJECTED
+    locked_proof.reasons = [clean_reason]
+    locked_proof.reviewed_by = actor
+    locked_proof.reviewed_at = timezone.now()
+    locked_proof.full_clean()
+    locked_proof.save()
+
+    locked_share.status = ExpenseShare.Status.PENDING
+    locked_share.full_clean()
+    locked_share.save()
+
+    ActivityLog.objects.create(
+        group=locked_expense.group,
+        actor=actor,
+        action="payment_proof_rejected",
+        details={
+            "expense_id": locked_expense.pk,
+            "share_id": locked_share.pk,
+            "proof_id": locked_proof.pk,
+            "member_id": locked_share.member_id,
+            "reason": clean_reason,
+        },
+    )
+
+    notify_proof_rejected(proof=locked_proof, reason=clean_reason)
+    return locked_proof

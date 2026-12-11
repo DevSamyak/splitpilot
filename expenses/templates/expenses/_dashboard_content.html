@@ -1,4 +1,12 @@
 {% load money chat_extras %}
+<div class="mb-3 flex flex-wrap items-center justify-between gap-2 text-xs text-ink-muted tabular-nums">
+  <span>
+    Clock: <strong class="font-medium text-ink">{{ group_now|date:"j M Y, H:i" }} IST</strong>
+  </span>
+  {% if is_simulated_clock %}
+    <span class="badge badge-xs border-pilot/30 bg-pilot-tint text-pilot">Simulated clock</span>
+  {% endif %}
+</div>
 <section aria-label="Summary" class="grid grid-cols-2 gap-3 sm:grid-cols-3">
   <div class="sp-card p-4">
     <p class="text-xs font-medium text-ink-muted">Open to collect</p>
@@ -141,6 +149,23 @@
                   <span class="badge badge-sm border-line bg-surface text-ink">{{ row.display_label }}</span>
                 {% endif %}
 
+                {% if card.expense.status == "open" and row.share.status == "pending" and row.is_mine %}
+                  {% if row.upi_pay_url %}
+                    <a href="{{ row.upi_pay_url }}"
+                       class="btn btn-xs border-brand/35 bg-brand/10 text-brand hover:bg-brand/20 active:scale-[0.98]">
+                      Open in UPI app
+                    </a>
+                  {% endif %}
+                  <form method="post" action="{% url 'chat:new_chat' %}">
+                    {% csrf_token %}
+                    <input type="hidden" name="user_id" value="{{ card.expense.payer.user_id }}">
+                    <button type="submit"
+                            class="btn btn-xs border-line bg-surface text-ink hover:bg-surface-2 active:scale-[0.98]">
+                      Upload screenshot
+                    </button>
+                  </form>
+                {% endif %}
+
                 {% if group.payment_mode == "demo" and card.expense.status == "open" and row.share.status == "pending" %}
                   {% if row.is_mine %}
                     <form method="post" action="{% url 'share_pay_razorpay' group.pk row.share.pk %}">
@@ -186,8 +211,13 @@
                         </li>
                       {% endif %}
                       {% if card.is_payer and card.expense.status == "open" and row.share.status == "pending" %}
-                        <li class="disabled">
-                          <span class="rounded-lg px-2.5 py-1.5 text-ink-muted">Remind now (Phase 7)</span>
+                        <li>
+                          <form method="post" action="{% url 'expenses:share_remind' group.pk row.share.pk %}" class="w-full p-0">
+                            {% csrf_token %}
+                            <button type="submit" class="w-full rounded-lg px-2.5 py-1.5 text-left hover:bg-surface-2">
+                              Remind now
+                            </button>
+                          </form>
                         </li>
                         <li class="disabled">
                           <span class="rounded-lg px-2.5 py-1.5 text-ink-muted">Mark paid / Waive (Phase 9)</span>

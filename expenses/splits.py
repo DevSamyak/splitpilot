@@ -1,4 +1,5 @@
 from collections.abc import Iterable, Mapping
+from urllib.parse import parse_qs, urlencode, urlsplit
 
 
 class InvalidSplit(ValueError):
@@ -74,3 +75,47 @@ def format_rupees(paise: int | None) -> str:
     if rem:
         return f"{sign}₹{formatted_whole}.{rem:02d}"
     return f"{sign}₹{formatted_whole}"
+
+
+def extract_payer_upi_id(expense) -> str:
+    """Return the payer's UPI VPA from decoded QR URI first, else Membership.upi_id."""
+    upi_uri = (getattr(expense, "upi_uri", "") or "").strip()
+    if upi_uri:
+        parsed = urlsplit(upi_uri)
+        pa_values = parse_qs(parsed.query).get("pa") or []
+        if pa_values and pa_values[0].strip():
+            return pa_values[0].strip()
+    payer = getattr(expense, "payer", None)
+    return (getattr(payer, "upi_id", "") or "").strip()
+
+
+def upi_link(share) -> str:
+    """Build a standard upi://pay deep link for an ExpenseShare using exact integer paise."""
+    expense = getattr(share, "expense", None)
+    amount_paise = getattr(share, "amount_paise", None)
+    if (
+        expense is None
+        or isinstance(amount_paise, bool)
+        or not isinstance(amount_paise, int)
+        or amount_paise <= 0
+    ):
+        return ""
+
+    pa = extract_payer_upi_id(expense)
+    if not pa or "\x00" in pa:
+        return ""
+
+    payer = getattr(expense, "payer", None)
+    pn = (getattr(payer, "display_name", "") or "Member").strip()[:50] or "Member"
+    tn = (getattr(expense, "title", "") or "SplitPilot").strip()[:50] or "SplitPilot"
+    whole, rem = divmod(amount_paise, 100)
+    query = urlencode(
+        {
+            "pa": pa,
+            "pn": pn,
+            "am": f"{whole}.{rem:02d}",
+            "cu": "INR",
+            "tn": tn,
+        }
+    )
+    return f"upi://pay?{query}"

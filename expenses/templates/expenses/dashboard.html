@@ -19,6 +19,9 @@
       </div>
       <p class="truncate text-xs text-ink-muted tabular-nums">
         Group clock: {{ group_now|date:"j M Y, H:i" }} IST
+        {% if is_simulated_clock %}
+          <span class="badge badge-xs ml-1 border-pilot/30 bg-pilot-tint text-pilot">Simulated</span>
+        {% endif %}
       </p>
     </div>
   </div>
@@ -37,6 +40,53 @@
 
 <div class="min-h-0 flex-1 overflow-y-auto px-4 py-5 sm:px-6">
   <div class="mx-auto max-w-3xl">
+    {% if is_demo_organiser %}
+      <section aria-label="Demo time controls"
+               class="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-pilot/30 bg-pilot-tint/60 px-4 py-3">
+        <div class="min-w-0">
+          <div class="flex flex-wrap items-center gap-2">
+            <span class="text-xs font-bold uppercase tracking-wide text-pilot">Demo time controls</span>
+            {% if is_simulated_clock %}
+              <span class="badge badge-xs border-pilot/30 bg-pilot/15 text-pilot">Simulated</span>
+            {% else %}
+              <span class="badge badge-xs border-line bg-surface text-ink-muted">Live</span>
+            {% endif %}
+          </div>
+          <p class="mt-0.5 text-xs text-ink-muted tabular-nums">
+            Clock: <strong class="font-semibold text-ink">{{ group_now|date:"j M Y, H:i" }} IST</strong>
+            · Advancing sends simulated due/overdue reminders.
+          </p>
+        </div>
+        <div class="flex flex-wrap items-center gap-1.5">
+          <form method="post" action="{% url 'expenses:demo_clock' group.pk %}">
+            {% csrf_token %}
+            <input type="hidden" name="action" value="10m">
+            <button type="submit"
+                    class="btn btn-xs border-pilot/35 bg-surface text-pilot hover:bg-pilot/10 active:scale-[0.98]">
+              +10 min
+            </button>
+          </form>
+          <form method="post" action="{% url 'expenses:demo_clock' group.pk %}">
+            {% csrf_token %}
+            <input type="hidden" name="action" value="1d">
+            <button type="submit"
+                    class="btn btn-xs border-pilot/35 bg-surface text-pilot hover:bg-pilot/10 active:scale-[0.98]">
+              +1 day
+            </button>
+          </form>
+          <form method="post" action="{% url 'expenses:demo_clock' group.pk %}">
+            {% csrf_token %}
+            <input type="hidden" name="action" value="reset">
+            <button type="submit"
+                    {% if not is_simulated_clock %}disabled{% endif %}
+                    class="btn btn-xs border-line bg-surface text-ink hover:bg-surface-2 disabled:opacity-50 active:scale-[0.98]">
+              Reset
+            </button>
+          </form>
+        </div>
+      </section>
+    {% endif %}
+
     <div id="dashboard-messages" class="{% if messages %}mb-4 space-y-2{% endif %}" aria-live="polite">
       {% if messages %}
         {% for message in messages %}

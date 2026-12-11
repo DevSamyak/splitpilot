@@ -130,13 +130,29 @@
   </div>
 {% elif card.is_debtor and card.can_pay %}
   <div class="mt-3.5 flex flex-wrap items-center gap-2">
-    <button type="button"
-            disabled
-            title="Screenshot proof upload opens in Phase 6"
-            aria-describedby="upload-tip-{{ message.pk }}"
-            class="btn btn-sm cursor-not-allowed border-line bg-surface-2 text-ink-muted">
-      I've paid — upload screenshot
-    </button>
+    {% if card.upi_pay_url %}
+      <a href="{{ card.upi_pay_url }}"
+         class="btn btn-sm border-brand/35 bg-brand/10 text-brand transition duration-150 hover:bg-brand/20 active:scale-[0.98]">
+        Open in UPI app
+      </a>
+    {% endif %}
+    {% if card.can_upload_proof %}
+      <button type="button"
+              data-proof-upload-url="{% url 'expenses:share_proof_submit' card.expense.group_id card.share.pk %}"
+              data-proof-title="{{ card.expense.title }}"
+              data-proof-amount="{{ card.share.amount_paise|rupees }}"
+              data-proof-payer="{{ card.expense.payer.display_name }}"
+              data-proof-attempts="{{ card.proof_attempts_used }} of {{ card.proof_attempts_max }}"
+              class="btn btn-sm border-line bg-surface text-ink transition duration-150 hover:bg-surface-2 active:scale-[0.98]">
+        I've paid — upload screenshot
+      </button>
+    {% else %}
+      <button type="button"
+              disabled
+              class="btn btn-sm cursor-not-allowed border-line bg-surface-2 text-ink-muted">
+        Max proof attempts reached ({{ card.proof_attempts_used }}/{{ card.proof_attempts_max }})
+      </button>
+    {% endif %}
     {% if card.expense.group.payment_mode == "demo" %}
       <form method="post" action="{% url 'share_pay_razorpay' card.expense.group_id card.share.pk %}">
         {% csrf_token %}
@@ -147,23 +163,27 @@
       </form>
     {% endif %}
   </div>
-  <p id="upload-tip-{{ message.pk }}" class="mt-1.5 text-[11px] text-ink-muted">
-    Screenshot upload opens in Phase 6.
-  </p>
+  {% if not card.can_upload_proof %}
+    <p class="mt-1.5 text-[11px] text-danger">
+      Screenshot upload limit reached for this share. Ask {{ card.expense.payer.display_name }} to confirm or waive it.
+    </p>
+  {% endif %}
   {% if card.expense.group.payment_mode == "demo" %}
     <p class="mt-1 text-[11px] text-ink-muted">
       Standard Test Mode Payment Link — use simulated UPI if offered, or an available test method.
     </p>
   {% endif %}
-{% elif card.is_payer and card.expense.status == "open" and card.share.status == "pending" %}
+{% elif card.is_payer and card.can_remind %}
   <div class="mt-3.5 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line bg-surface-2/70 px-3 py-2">
     <span class="text-xs text-ink-muted">Awaiting payment from {{ card.share.member.display_name }}</span>
-    <button type="button"
-            disabled
-            title="Manual &amp; scheduled reminders open in Phase 7"
-            class="btn btn-xs cursor-not-allowed border-line bg-surface text-ink-muted">
-      Remind now
-    </button>
+    <form method="post" action="{{ card.remind_url }}">
+      {% csrf_token %}
+      <input type="hidden" name="next" value="{{ request.get_full_path }}">
+      <button type="submit"
+              class="btn btn-xs border-line bg-surface text-ink transition hover:bg-surface-2 active:scale-[0.98]">
+        Remind now
+      </button>
+    </form>
   </div>
 {% endif %}
 

@@ -42,6 +42,16 @@
 <div class="relative min-h-0 flex-1">
   <section id="chat-history" aria-label="Chat history" tabindex="0"
            class="h-full overflow-y-auto overscroll-contain bg-canvas px-3 py-4 sm:px-5">
+    {% if messages %}
+      <div class="mb-3 space-y-2" aria-live="polite">
+        {% for flash in messages %}
+          <div role="alert"
+               class="alert rounded-xl border px-4 py-2.5 text-xs sm:text-sm {% if 'error' in flash.tags %}border-danger/30 bg-danger/10 text-danger{% elif 'warning' in flash.tags %}border-warn/30 bg-warn/10 text-warn{% elif 'success' in flash.tags %}border-money/30 bg-money/15 text-money{% else %}border-line bg-surface text-ink{% endif %}">
+            <span>{{ flash }}</span>
+          </div>
+        {% endfor %}
+      </div>
+    {% endif %}
     {% if not chat_messages %}
       <p id="empty-chat" class="py-10 text-center text-sm text-ink-muted">
         No messages yet. Say hello to start chatting.
@@ -58,6 +68,59 @@
     ↓ <span data-jump-count>1</span> new
   </button>
 </div>
+
+<dialog id="proof-upload-dialog" class="modal" aria-labelledby="proof-upload-heading">
+  <div class="modal-box max-w-md border border-line bg-surface p-5 text-ink">
+    <div class="flex items-start justify-between gap-3">
+      <div>
+        <p class="text-[11px] font-semibold uppercase tracking-wide text-pilot">Payment screenshot</p>
+        <h2 id="proof-upload-heading" class="mt-0.5 text-base font-bold text-ink">Send payment proof</h2>
+      </div>
+      <form method="dialog">
+        <button class="btn btn-xs border-line bg-surface-2 text-ink hover:brightness-95">Close</button>
+      </form>
+    </div>
+
+    <p id="proof-upload-meta" class="mt-2 rounded-xl border border-line bg-surface-2 px-3 py-2 text-xs text-ink-muted"></p>
+
+    <form id="proof-upload-form" method="post" action="" enctype="multipart/form-data" class="mt-4 space-y-3">
+      {% csrf_token %}
+      <input type="hidden" name="next" value="{{ request.get_full_path }}">
+      <label class="block space-y-1.5">
+        <span class="text-xs font-semibold text-ink">Screenshot (PNG, JPEG, or WebP · max 5 MB)</span>
+        <input id="proof-upload-input"
+               type="file"
+               name="screenshot"
+               accept="image/png,image/jpeg,image/webp"
+               required
+               class="file-input file-input-sm w-full border-line bg-surface text-ink">
+      </label>
+
+      <div id="proof-preview-wrap" hidden class="rounded-xl border border-line bg-surface-2 p-2 text-center">
+        <img id="proof-preview-img" src="" alt="Selected screenshot preview" class="mx-auto max-h-48 rounded-lg">
+        <p id="proof-preview-name" class="mt-1 truncate text-[11px] text-ink-muted"></p>
+      </div>
+
+      <label class="block space-y-1">
+        <span class="text-xs font-semibold text-ink">Optional note (e.g. paid from GPay)</span>
+        <input type="text"
+               name="note"
+               maxlength="200"
+               placeholder="Optional short note for the payer"
+               class="input input-sm w-full border-line bg-surface text-ink">
+      </label>
+
+      <div class="flex items-center justify-end gap-2 pt-1">
+        <button type="button" data-close-proof-dialog class="btn btn-sm border-line bg-surface-2 text-ink">
+          Cancel
+        </button>
+        <button type="submit" class="btn btn-sm sp-btn-primary hover:brightness-110 active:scale-[0.98]">
+          Send screenshot
+        </button>
+      </div>
+    </form>
+  </div>
+</dialog>
 
 {% url 'chat:chat_send' conversation.pk as conv_send_url %}
 {% include "chat/_composer.html" with post_url=conv_send_url placeholder_name=chat_title %}

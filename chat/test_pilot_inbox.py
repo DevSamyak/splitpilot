@@ -119,7 +119,7 @@ def test_direct_chat_payment_isolation_and_pilot_thread(client, group_members):
     assert reverse("chat:chat_attachment", args=[dm_ak.pk, req_msg.pk]) in kabir_dm.text
     assert "Pay with Razorpay (demo)" in kabir_dm.text
     assert "I've paid — upload screenshot" in kabir_dm.text
-    assert 'title="Screenshot proof upload opens in Phase 6"' in kabir_dm.text
+    assert 'data-proof-upload-url="' in kabir_dm.text
     assert "You requested" not in kabir_dm.text
     assert unread_count(dm_ak, g["kabir_u"]) == 0
 

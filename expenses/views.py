@@ -1,28 +1,44 @@
 import uuid
 
+from django.contrib import messages as django_messages
 from django.contrib.auth.decorators import login_required
 from django.http import Http404, HttpResponseBadRequest, HttpResponseForbidden
-from django.shortcuts import redirect, render
+from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
+from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_GET, require_http_methods, require_POST
 
+from chat.models import Group
 from chat.selectors import get_membership_or_404
+from chat.services import get_or_create_direct_conversation
 from chat.uploads import serve_private_image
-from .clock import ist_timezone, now as group_now, today as group_today
+from .clock import is_simulated, ist_timezone, now as group_now, today as group_today
 from .forms import ExpenseRequestForm, format_paise_input
-from .models import ExpenseDraft
+from .models import ExpenseDraft, ExpenseShare, PaymentProof
+from .reminders import (
+    DemoClockError,
+    NotDemoOrganiser,
+    advance_demo_clock,
+    reset_demo_clock,
+    send_manual_reminder,
+)
 from .selectors import build_dashboard_summary, build_draft_preview, get_expense_for_group_or_404, get_payer_draft_or_404
 from .services import (
     InvalidExpense,
     InvalidExpenseState,
     NotExpensePayer,
+    NotShareDebtor,
+    ProofError,
     cancel_expense,
+    confirm_payment_proof,
     confirm_expense_draft,
     create_expense_draft,
+    reject_payment_proof,
+    submit_payment_proof,
 )
 from .splits import InvalidSplit
-from .uploads import InvalidUpload
+from .uploads import InvalidUpload, serve_private_proof_image
 
 
 def _load_optional_unconsumed_draft(group, payer, raw_draft_id: str) -> ExpenseDraft | None:
@@ -72,6 +88,11 @@ def dashboard(request, group_id: int):
             "summary": summary,
             "group_now": group_now(member.group),
             "group_today": group_today(member.group),
+            "is_simulated_clock": is_simulated(member.group),
+            "is_demo_organiser": (
+                member.group.payment_mode == Group.PaymentMode.DEMO
+                and member.group.created_by_id == request.user.pk
+            ),
             "active_nav": "expenses",
             "active_expenses_url": reverse("expenses:dashboard", args=[member.group_id]),
         },
@@ -92,6 +113,7 @@ def dashboard_partial(request, group_id: int):
             "summary": summary,
             "group_now": group_now(member.group),
             "group_today": group_today(member.group),
+            "is_simulated_clock": is_simulated(member.group),
         },
     )
 
@@ -236,3 +258,195 @@ def expense_qr(request, group_id: int, expense_id: int):
     member = get_membership_or_404(request.user, group_id)
     expense = get_expense_for_group_or_404(member.group, expense_id)
     return serve_private_image(expense.qr_image, "No QR image uploaded for this expense.")
+
+
+def _proof_redirect(request, *, share: ExpenseShare):
+    next_url = (request.POST.get("next") or request.GET.get("next") or "").strip()
+    if next_url and url_has_allowed_host_and_scheme(
+        next_url,
+        allowed_hosts={request.get_host()},
+        require_https=request.is_secure(),
+    ):
+        return redirect(next_url)
+    payer_user = share.expense.payer.user
+    debtor_user = share.member.user
+    if payer_user.pk != debtor_user.pk:
+        dm = get_or_create_direct_conversation(user_a=payer_user, user_b=debtor_user)
+        return redirect("chat:chat_detail", conversation_id=dm.pk)
+    return redirect("expenses:dashboard", group_id=share.expense.group_id)
+
+
+@login_required
+@require_POST
+def share_proof_submit(request, group_id: int, share_id: int):
+    member = get_membership_or_404(request.user, group_id)
+    share = get_object_or_404(
+        ExpenseShare.objects.select_related("expense__group", "expense__payer__user", "member__user"),
+        pk=share_id,
+        expense__group=member.group,
+    )
+    if share.member_id != member.pk:
+        return HttpResponseForbidden("Only the assigned debtor can upload payment proof.", content_type="text/plain")
+
+    try:
+        submit_payment_proof(
+            share=share,
+            actor=member,
+            uploaded_file=request.FILES.get("screenshot"),
+            note=request.POST.get("note", ""),
+        )
+    except NotShareDebtor as exc:
+        return HttpResponseForbidden(str(exc), content_type="text/plain")
+    except (ProofError, InvalidExpenseState, InvalidUpload) as exc:
+        django_messages.error(request, str(exc))
+    else:
+        django_messages.success(request, "Screenshot sent to payer for confirmation.")
+    return _proof_redirect(request, share=share)
+
+
+@login_required
+@require_GET
+def proof_image(request, group_id: int, proof_id: int):
+    member = get_membership_or_404(request.user, group_id)
+    proof = get_object_or_404(
+        PaymentProof.objects.select_related("share__member", "share__expense__payer"),
+        pk=proof_id,
+        share__expense__group=member.group,
+    )
+    if member.pk not in {proof.share.member_id, proof.share.expense.payer_id}:
+        raise Http404("Proof image not found.")
+    return serve_private_proof_image(proof)
+
+
+@login_required
+@require_POST
+def proof_confirm(request, group_id: int, proof_id: int):
+    member = get_membership_or_404(request.user, group_id)
+    proof = get_object_or_404(
+        PaymentProof.objects.select_related(
+            "share__member__user",
+            "share__expense__group",
+            "share__expense__payer__user",
+        ),
+        pk=proof_id,
+        share__expense__group=member.group,
+    )
+    if proof.share.expense.payer_id != member.pk:
+        return HttpResponseForbidden("Only the expense payer can confirm this screenshot.", content_type="text/plain")
+
+    try:
+        confirm_payment_proof(proof=proof, actor=member)
+    except NotExpensePayer as exc:
+        return HttpResponseForbidden(str(exc), content_type="text/plain")
+    except (InvalidExpenseState, ProofError) as exc:
+        django_messages.error(request, str(exc))
+    else:
+        django_messages.success(
+            request,
+            f"Confirmed payment from {proof.share.member.display_name}.",
+        )
+    return _proof_redirect(request, share=proof.share)
+
+
+@login_required
+@require_POST
+def proof_reject(request, group_id: int, proof_id: int):
+    member = get_membership_or_404(request.user, group_id)
+    proof = get_object_or_404(
+        PaymentProof.objects.select_related(
+            "share__member__user",
+            "share__expense__group",
+            "share__expense__payer__user",
+        ),
+        pk=proof_id,
+        share__expense__group=member.group,
+    )
+    if proof.share.expense.payer_id != member.pk:
+        return HttpResponseForbidden("Only the expense payer can reject this screenshot.", content_type="text/plain")
+
+    try:
+        reject_payment_proof(
+            proof=proof,
+            actor=member,
+            reason=request.POST.get("reason", ""),
+        )
+    except NotExpensePayer as exc:
+        return HttpResponseForbidden(str(exc), content_type="text/plain")
+    except (InvalidExpenseState, ProofError) as exc:
+        django_messages.error(request, str(exc))
+    else:
+        django_messages.info(
+            request,
+            f"Rejected screenshot from {proof.share.member.display_name}.",
+        )
+    return _proof_redirect(request, share=proof.share)
+
+
+@login_required
+@require_POST
+def demo_clock(request, group_id: int):
+    member = get_membership_or_404(request.user, group_id)
+    action = (request.POST.get("action") or "").strip()
+    try:
+        if action in {"10m", "1d"}:
+            new_now, summary = advance_demo_clock(
+                group=member.group,
+                actor_user=request.user,
+                step=action,
+            )
+            stamp = f"{new_now.day} {new_now.strftime('%b %Y, %H:%M')} IST"
+            if summary.total_sent:
+                django_messages.success(
+                    request,
+                    f"Simulated clock set to {stamp}. Delivered {summary.total_sent} simulated reminder(s).",
+                )
+            else:
+                django_messages.info(
+                    request,
+                    f"Simulated clock set to {stamp}. No new reminders due.",
+                )
+        elif action == "reset":
+            live_now = reset_demo_clock(group=member.group, actor_user=request.user)
+            stamp = f"{live_now.day} {live_now.strftime('%b %Y, %H:%M')} IST"
+            django_messages.info(request, f"Demo clock reset to live time ({stamp}).")
+        else:
+            return HttpResponseBadRequest("Invalid demo clock action.", content_type="text/plain")
+    except NotDemoOrganiser as exc:
+        return HttpResponseForbidden(str(exc), content_type="text/plain")
+    except DemoClockError as exc:
+        return HttpResponseBadRequest(str(exc), content_type="text/plain")
+    return redirect("expenses:dashboard", group_id=member.group_id)
+
+
+@login_required
+@require_POST
+def share_remind(request, group_id: int, share_id: int):
+    member = get_membership_or_404(request.user, group_id)
+    share = get_object_or_404(
+        ExpenseShare.objects.select_related("expense__group", "expense__payer", "member"),
+        pk=share_id,
+        expense__group=member.group,
+    )
+    if share.expense.payer_id != member.pk:
+        return HttpResponseForbidden("Only the expense payer can send a reminder.", content_type="text/plain")
+
+    try:
+        send_manual_reminder(share=share, actor=member)
+    except NotExpensePayer as exc:
+        return HttpResponseForbidden(str(exc), content_type="text/plain")
+    except InvalidExpenseState as exc:
+        django_messages.error(request, str(exc))
+    else:
+        django_messages.success(
+            request,
+            f"Reminder sent to {share.member.display_name} in direct chat.",
+        )
+
+    next_url = (request.POST.get("next") or request.GET.get("next") or "").strip()
+    if next_url and url_has_allowed_host_and_scheme(
+        next_url,
+        allowed_hosts={request.get_host()},
+        require_https=request.is_secure(),
+    ):
+        return redirect(next_url)
+    return redirect("expenses:dashboard", group_id=member.group_id)

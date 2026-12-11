@@ -1,19 +1,35 @@
 {% load money %}
-<div class="chat-bubble w-full max-w-md border border-line border-l-[3px] {% if card.share.status == 'paid' %}border-l-money{% else %}border-l-pilot{% endif %} bg-surface p-4 text-ink shadow-2xs"
-     {% if card.share.status == "paid" %}data-confetti-key="proof-res-{{ message.pk }}"{% endif %}>
+<div class="chat-bubble w-full max-w-md border border-line border-l-[3px]
+            {% if card.outcome == 'rejected' %}border-l-danger
+            {% elif card.share.status == 'paid' %}border-l-money
+            {% else %}border-l-pilot{% endif %}
+            bg-surface p-4 text-ink shadow-2xs"
+     {% if card.outcome != "rejected" and card.share.status == "paid" %}data-confetti-key="proof-res-{{ message.pk }}"{% endif %}>
   <div class="flex flex-wrap items-start justify-between gap-2">
     <div class="min-w-0">
-      <p class="text-[11px] font-semibold uppercase tracking-wide text-pilot">
-        Payment receipt · {{ card.expense.group.name }}
+      <p class="text-[11px] font-semibold uppercase tracking-wide {% if card.outcome == 'rejected' %}text-danger{% else %}text-pilot{% endif %}">
+        {% if card.outcome == "rejected" %}Screenshot rejected{% else %}Payment receipt{% endif %} · {{ card.expense.group.name }}
       </p>
       <h2 class="mt-0.5 text-base font-bold text-ink">{{ card.expense.title }}</h2>
     </div>
-    <span class="badge badge-sm border-money/30 bg-money/15 text-money">
-      {% if card.outcome == "razorpay" %}Razorpay{% else %}Confirmed{% endif %}
-    </span>
+    {% if card.outcome == "rejected" %}
+      <span class="badge badge-sm border-danger/30 bg-danger/15 text-danger">Rejected</span>
+    {% else %}
+      <span class="badge badge-sm border-money/30 bg-money/15 text-money">
+        {% if card.outcome == "razorpay" %}Razorpay{% else %}Confirmed by payer{% endif %}
+      </span>
+    {% endif %}
   </div>
-  <p class="mt-2 text-lg font-bold text-money tabular-nums">{{ card.share.amount_paise|rupees }}</p>
+  <p class="mt-2 text-lg font-bold {% if card.outcome == 'rejected' %}text-ink{% else %}text-money{% endif %} tabular-nums">
+    {{ card.share.amount_paise|rupees }}
+  </p>
   <p class="mt-1 text-sm text-ink-muted">{{ message.text }}</p>
+  {% if card.outcome == "rejected" and card.reason %}
+    <p class="mt-2 rounded-lg border border-danger/25 bg-danger/10 px-3 py-1.5 text-xs text-danger">
+      <span class="font-semibold">Reason:</span> {{ card.reason }}
+      {% if card.is_debtor %}Use the payment request card above to upload a new screenshot.{% endif %}
+    </p>
+  {% endif %}
   <div class="mt-3">
     <a href="{{ card.expenses_url }}"
        class="btn btn-xs border-line bg-surface text-ink hover:bg-surface-2">

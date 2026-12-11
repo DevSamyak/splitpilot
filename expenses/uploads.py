@@ -8,6 +8,7 @@ from chat.uploads import (
     ALLOWED_IMAGE_FORMATS,
     InvalidUpload,
     MAX_UPLOAD_BYTES,
+    serve_private_image,
     validate_image_upload,
 )
 
@@ -15,9 +16,12 @@ __all__ = [
     "ALLOWED_IMAGE_FORMATS",
     "InvalidUpload",
     "MAX_UPLOAD_BYTES",
+    "ValidatedProofUpload",
     "ValidatedQrUpload",
     "decode_upi_qr",
+    "serve_private_proof_image",
     "validate_and_inspect_qr",
+    "validate_proof_upload",
 ]
 
 
@@ -26,6 +30,12 @@ class ValidatedQrUpload:
     content_file: ContentFile
     sha256: str
     upi_uri: str
+
+
+@dataclass(frozen=True)
+class ValidatedProofUpload:
+    content_file: ContentFile
+    sha256: str
 
 
 def decode_upi_qr(raw_bytes: bytes) -> str:
@@ -63,3 +73,17 @@ def validate_and_inspect_qr(uploaded_file) -> ValidatedQrUpload:
         sha256=validated.sha256,
         upi_uri=upi_uri,
     )
+
+
+def validate_proof_upload(uploaded_file) -> ValidatedProofUpload:
+    """Validate a payment proof screenshot (PNG/JPEG/WebP, <=5 MB) via Pillow + SHA-256."""
+    validated = validate_image_upload(uploaded_file)
+    return ValidatedProofUpload(
+        content_file=validated.content_file,
+        sha256=validated.sha256,
+    )
+
+
+def serve_private_proof_image(proof):
+    """Serve a payment proof image through Django's configured private storage backend."""
+    return serve_private_image(proof.image, "No screenshot image available for this proof.")

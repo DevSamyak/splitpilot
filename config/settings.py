@@ -123,6 +123,22 @@ MEDIA_ROOT = (
     else BASE_DIR / (raw_media_root or "media")
 )
 
+raw_proof_max_attempts = os.environ.get("PROOF_MAX_ATTEMPTS", "5").strip()
+try:
+    PROOF_MAX_ATTEMPTS = int(raw_proof_max_attempts or "5")
+except ValueError:
+    raise ImproperlyConfigured("PROOF_MAX_ATTEMPTS must be a positive integer.") from None
+if PROOF_MAX_ATTEMPTS < 1:
+    raise ImproperlyConfigured("PROOF_MAX_ATTEMPTS must be at least 1.")
+
+raw_reminder_max_overdue_days = os.environ.get("REMINDER_MAX_OVERDUE_DAYS", "7").strip()
+try:
+    REMINDER_MAX_OVERDUE_DAYS = int(raw_reminder_max_overdue_days or "7")
+except ValueError:
+    raise ImproperlyConfigured("REMINDER_MAX_OVERDUE_DAYS must be a positive integer.") from None
+if REMINDER_MAX_OVERDUE_DAYS < 1:
+    raise ImproperlyConfigured("REMINDER_MAX_OVERDUE_DAYS must be at least 1.")
+
 if not DEBUG:
     # Serve collected files after SecurityMiddleware has applied its HTTPS policy.
     MIDDLEWARE.insert(1, "whitenoise.middleware.WhiteNoiseMiddleware")

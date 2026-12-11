@@ -7,13 +7,6 @@
       hx-disabled-elt="#send-btn"
       hx-indicator="#send-spinner">
   {% csrf_token %}
-  <button type="button"
-          disabled
-          title="Screenshot and image attachments open in Phase 6"
-          aria-label="Attach image (Phase 6)"
-          class="grid size-11 shrink-0 cursor-not-allowed place-items-center rounded-xl border border-line bg-surface-2 text-ink-muted opacity-60">
-    <svg class="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>
-  </button>
   <div class="min-w-0 flex-1">
     <label for="chat-text" class="sr-only">Message</label>
     <textarea id="chat-text"

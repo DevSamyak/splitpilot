@@ -8,10 +8,11 @@ from chat.models import ActivityLog, Group, Message
 from chat.services import (
     get_or_create_direct_conversation,
     get_or_create_pilot_conversation,
+    post_conversation_message,
     post_pilot_card,
 )
 from .clock import ist_timezone
-from .models import Expense, ExpenseShare
+from .models import Expense, ExpenseShare, PaymentProof
 from .splits import format_rupees
 
 
@@ -221,3 +222,86 @@ def notify_share_paid(*, share: ExpenseShare) -> Message | None:
         )
 
     return receipt_msg
+
+
+@transaction.atomic
+def notify_proof_submitted(*, proof: PaymentProof) -> tuple[Message | None, Message | None]:
+    """Post a proof card into the debtor-payer DM and a Needs-you notice in the payer's Pilot thread."""
+    share = proof.share
+    expense = share.expense
+    debtor = share.member
+    payer = expense.payer
+
+    dm_msg = None
+    if debtor.user_id != payer.user_id:
+        dm = get_or_create_direct_conversation(user_a=payer.user, user_b=debtor.user)
+        dm_text = (
+            f"{debtor.display_name} uploaded a payment screenshot for "
+            f"{expense.title} ({format_rupees(share.amount_paise)})."
+        )
+        if proof.note:
+            dm_text = f"{dm_text} Note: {proof.note}"
+        dm_msg = post_conversation_message(
+            conversation=dm,
+            sender=debtor.user,
+            kind=Message.Kind.PROOF,
+            text=dm_text[:500],
+            payload={
+                "event": "proof_submitted",
+                "expense_id": expense.pk,
+                "share_id": share.pk,
+                "proof_id": proof.pk,
+                "group_id": expense.group_id,
+            },
+            dedupe_key=f"proof:{proof.pk}",
+        )
+
+    pilot_conv = get_or_create_pilot_conversation(user=payer.user)
+    pilot_msg = post_pilot_card(
+        conversation=pilot_conv,
+        kind=Message.Kind.PILOT,
+        text=(
+            f"{debtor.display_name} uploaded a screenshot for "
+            f"{expense.title} ({format_rupees(share.amount_paise)}). Confirm or reject in direct chat."
+        )[:500],
+        payload={
+            "event": "proof_submitted",
+            "expense_id": expense.pk,
+            "share_id": share.pk,
+            "proof_id": proof.pk,
+            "group_id": expense.group_id,
+        },
+        dedupe_key=f"pilot:proof:{proof.pk}",
+    )
+    return dm_msg, pilot_msg
+
+
+@transaction.atomic
+def notify_proof_rejected(*, proof: PaymentProof, reason: str) -> Message | None:
+    """Post an idempotent Pilot proof_result rejection notice into the debtor-payer direct chat."""
+    share = proof.share
+    expense = share.expense
+    debtor = share.member
+    payer = expense.payer
+    if debtor.user_id == payer.user_id:
+        return None
+
+    dm = get_or_create_direct_conversation(user_a=payer.user, user_b=debtor.user)
+    text = (
+        f"{payer.display_name} rejected the screenshot for {expense.title}: {reason}"
+    )[:500]
+    return post_pilot_card(
+        conversation=dm,
+        kind=Message.Kind.PROOF_RESULT,
+        text=text,
+        payload={
+            "event": "proof_rejected",
+            "outcome": "rejected",
+            "expense_id": expense.pk,
+            "share_id": share.pk,
+            "proof_id": proof.pk,
+            "group_id": expense.group_id,
+            "reason": reason,
+        },
+        dedupe_key=f"proof_res:{proof.pk}:rejected",
+    )

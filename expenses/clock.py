@@ -16,16 +16,24 @@ def local_date(instant: datetime) -> date:
     return timezone.localtime(instant, ist_timezone()).date()
 
 
-def now(group: Group | None = None) -> datetime:
-    """Return the aware IST instant for a group, honouring demo simulated_today when set."""
-    tz = ist_timezone()
-    real_local = timezone.localtime(timezone.now(), tz)
-    if (
+def is_simulated(group: Group | None = None) -> bool:
+    """Return True when the given demo group is running on simulated time."""
+    return (
         group is not None
         and group.payment_mode == Group.PaymentMode.DEMO
-        and group.simulated_today is not None
-    ):
-        return datetime.combine(group.simulated_today, real_local.time(), tzinfo=tz)
+        and (group.simulated_now is not None or group.simulated_today is not None)
+    )
+
+
+def now(group: Group | None = None) -> datetime:
+    """Return the aware IST instant for a group, honouring simulated_now then simulated_today."""
+    tz = ist_timezone()
+    real_local = timezone.localtime(timezone.now(), tz)
+    if group is not None and group.payment_mode == Group.PaymentMode.DEMO:
+        if group.simulated_now is not None:
+            return timezone.localtime(group.simulated_now, tz)
+        if group.simulated_today is not None:
+            return datetime.combine(group.simulated_today, real_local.time(), tzinfo=tz)
     return real_local
 
 

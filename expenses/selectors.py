@@ -1,15 +1,16 @@
 from dataclasses import dataclass
-from urllib.parse import parse_qs, urlsplit
 import uuid
 
-from django.db.models import Prefetch, Q, QuerySet
+from django.conf import settings
+from django.db.models import Count, Prefetch, Q, QuerySet
 from django.shortcuts import get_object_or_404
 from django.urls import reverse
 
 from accounts.models import User
 from chat.models import Conversation, Group, Membership, Message
 from .clock import now as group_now
-from .models import Expense, ExpenseDraft, ExpenseShare
+from .models import Expense, ExpenseDraft, ExpenseShare, PaymentProof
+from .splits import extract_payer_upi_id, upi_link
 
 
 @dataclass(frozen=True)
@@ -19,6 +20,7 @@ class ShareRowView:
     display_status: str
     display_label: str
     is_mine: bool
+    upi_pay_url: str = ""
 
 
 @dataclass(frozen=True)
@@ -75,6 +77,31 @@ class DirectPaymentCard:
     step_index: int
     paid_via_label: str
     expenses_url: str
+    upi_pay_url: str = ""
+    can_upload_proof: bool = False
+    proof_attempts_used: int = 0
+    proof_attempts_max: int = 5
+    can_remind: bool = False
+    remind_url: str = ""
+    is_simulated: bool = False
+    reminder_kind: str = ""
+
+
+@dataclass(frozen=True)
+class DirectProofCard:
+    proof: PaymentProof
+    share: ExpenseShare
+    expense: Expense
+    is_payer: bool
+    is_debtor: bool
+    can_review: bool
+    image_url: str
+    verdict: str
+    verdict_label: str
+    reasons: list[str]
+    expenses_url: str
+    confirm_url: str
+    reject_url: str
 
 
 @dataclass(frozen=True)
@@ -86,6 +113,7 @@ class DirectProofResultCard:
     is_debtor: bool
     display_label: str
     expenses_url: str
+    reason: str = ""
 
 
 @dataclass(frozen=True)
@@ -179,15 +207,6 @@ def build_draft_preview(draft: ExpenseDraft) -> DraftPreviewView:
     )
 
 
-def _extract_payer_upi_id(expense: Expense) -> str:
-    if expense.upi_uri:
-        parsed = urlsplit(expense.upi_uri)
-        pa_values = parse_qs(parsed.query).get("pa") or []
-        if pa_values and pa_values[0].strip():
-            return pa_values[0].strip()
-    return (expense.payer.upi_id or "").strip()
-
-
 def _share_status_presentation(share: ExpenseShare, current_now) -> tuple[bool, str, str]:
     overdue = share.is_overdue(current_now)
     if overdue:
@@ -243,13 +262,26 @@ def build_dashboard_summary(group: Group, viewer: Membership) -> DashboardSummar
                     if share.member_id == viewer.pk:
                         my_pending_paise += share.amount_paise
 
+            is_mine = share.member_id == viewer.pk
+            can_pay_row = (
+                is_mine
+                and expense.status == Expense.Status.OPEN
+                and share.status == ExpenseShare.Status.PENDING
+            )
+            if can_pay_row:
+                share.expense = expense
+                row_upi_url = upi_link(share)
+            else:
+                row_upi_url = ""
+
             share_rows.append(
                 ShareRowView(
                     share=share,
                     is_overdue=overdue,
                     display_status=display_status,
                     display_label=display_label,
-                    is_mine=(share.member_id == viewer.pk),
+                    is_mine=is_mine,
+                    upi_pay_url=row_upi_url,
                 )
             )
 
@@ -286,16 +318,22 @@ def attach_conversation_cards(
 ) -> list[Message]:
     """Resolve viewer-relative cards from live persisted ExpenseShare rows without trusting payload state."""
     share_ids: list[int] = []
+    proof_ids: list[int] = []
+    card_kinds = {
+        Message.Kind.PAYMENT_REQUEST,
+        Message.Kind.REMINDER,
+        Message.Kind.PROOF,
+        Message.Kind.PROOF_RESULT,
+    }
     for msg in messages:
         payload = msg.payload if isinstance(msg.payload, dict) else {}
-        if msg.kind in {
-            Message.Kind.PAYMENT_REQUEST,
-            Message.Kind.REMINDER,
-            Message.Kind.PROOF_RESULT,
-        }:
+        if msg.kind in card_kinds:
             share_id = payload.get("share_id")
             if isinstance(share_id, int) and not isinstance(share_id, bool):
                 share_ids.append(share_id)
+            proof_id = payload.get("proof_id")
+            if isinstance(proof_id, int) and not isinstance(proof_id, bool):
+                proof_ids.append(proof_id)
 
     shares_by_id = (
         {
@@ -314,6 +352,26 @@ def attach_conversation_cards(
         if share_ids
         else {}
     )
+    proofs_by_id = (
+        {
+            p.pk: p
+            for p in PaymentProof.objects.filter(pk__in=proof_ids)
+            .filter(Q(share__member__user=viewer) | Q(share__expense__payer__user=viewer))
+            .select_related("reviewed_by")
+        }
+        if proof_ids
+        else {}
+    )
+    proof_attempts_by_share = (
+        {
+            row["share_id"]: row["cnt"]
+            for row in PaymentProof.objects.filter(share_id__in=share_ids)
+            .values("share_id")
+            .annotate(cnt=Count("pk"))
+        }
+        if share_ids
+        else {}
+    )
 
     now_by_group: dict[int, object] = {}
 
@@ -324,6 +382,7 @@ def attach_conversation_cards(
 
     for msg in messages:
         msg.payment_card = None
+        msg.proof_card = None
         msg.proof_result_card = None
         msg.pilot_note_card = None
         payload = msg.payload if isinstance(msg.payload, dict) else {}
@@ -367,6 +426,12 @@ def attach_conversation_cards(
             else:
                 step_index = 1
 
+            attempts_used = proof_attempts_by_share.get(share.pk, 0)
+            can_remind = (
+                is_payer
+                and share.expense.status == Expense.Status.OPEN
+                and share.status == ExpenseShare.Status.PENDING
+            )
             msg.payment_card = DirectPaymentCard(
                 share=share,
                 expense=share.expense,
@@ -380,23 +445,87 @@ def attach_conversation_cards(
                 can_pay=can_pay,
                 can_check_payment=can_check,
                 current_now=current_now,
-                payer_upi_id=_extract_payer_upi_id(share.expense),
+                payer_upi_id=extract_payer_upi_id(share.expense),
                 step_index=step_index,
                 paid_via_label=share.get_paid_via_display() if share.paid_via else "",
                 expenses_url=reverse("expenses:dashboard", args=[share.expense.group_id]),
+                upi_pay_url=upi_link(share) if can_pay else "",
+                can_upload_proof=can_pay and attempts_used < settings.PROOF_MAX_ATTEMPTS,
+                proof_attempts_used=attempts_used,
+                proof_attempts_max=settings.PROOF_MAX_ATTEMPTS,
+                can_remind=can_remind,
+                remind_url=(
+                    reverse("expenses:share_remind", args=[share.expense.group_id, share.pk])
+                    if can_remind
+                    else ""
+                ),
+                is_simulated=bool(payload.get("simulated")),
+                reminder_kind=str(payload.get("reminder_kind") or ""),
             )
+        elif msg.kind == Message.Kind.PROOF:
+            raw_pid = payload.get("proof_id")
+            proof = (
+                proofs_by_id.get(raw_pid)
+                if isinstance(raw_pid, int) and not isinstance(raw_pid, bool)
+                else None
+            )
+            if proof is not None and proof.share_id == share.pk:
+                can_review = (
+                    is_payer
+                    and share.expense.status == Expense.Status.OPEN
+                    and share.status == ExpenseShare.Status.AWAITING_REVIEW
+                    and proof.verdict == PaymentProof.Verdict.AWAITING_REVIEW
+                )
+                proof_url = (
+                    reverse("expenses:proof_image", args=[share.expense.group_id, proof.pk])
+                    if image_field_exists(proof.image)
+                    else ""
+                )
+                msg.proof_card = DirectProofCard(
+                    proof=proof,
+                    share=share,
+                    expense=share.expense,
+                    is_payer=is_payer,
+                    is_debtor=is_debtor,
+                    can_review=can_review,
+                    image_url=proof_url,
+                    verdict=proof.verdict,
+                    verdict_label=proof.get_verdict_display(),
+                    reasons=list(proof.reasons) if isinstance(proof.reasons, list) else [],
+                    expenses_url=reverse("expenses:dashboard", args=[share.expense.group_id]),
+                    confirm_url=reverse("expenses:proof_confirm", args=[share.expense.group_id, proof.pk]),
+                    reject_url=reverse("expenses:proof_reject", args=[share.expense.group_id, proof.pk]),
+                )
         elif msg.kind == Message.Kind.PROOF_RESULT:
-            outcome = "razorpay" if share.paid_via == ExpenseShare.PaidVia.RAZORPAY else str(
-                payload.get("outcome") or "confirmed"
+            raw_pid = payload.get("proof_id")
+            proof = (
+                proofs_by_id.get(raw_pid)
+                if isinstance(raw_pid, int) and not isinstance(raw_pid, bool)
+                else None
             )
+            outcome = (
+                "razorpay"
+                if share.paid_via == ExpenseShare.PaidVia.RAZORPAY
+                else str(payload.get("outcome") or "confirmed")
+            )
+            if outcome == "rejected":
+                display_label = "Rejected"
+                reason = str(
+                    payload.get("reason")
+                    or (proof.reasons[0] if proof is not None and proof.reasons else "")
+                )
+            else:
+                display_label = share.get_status_display()
+                reason = ""
             msg.proof_result_card = DirectProofResultCard(
                 share=share,
                 expense=share.expense,
                 outcome=outcome,
                 is_payer=is_payer,
                 is_debtor=is_debtor,
-                display_label=share.get_status_display(),
+                display_label=display_label,
                 expenses_url=reverse("expenses:dashboard", args=[share.expense.group_id]),
+                reason=reason,
             )
     return messages
 
@@ -460,6 +589,7 @@ def attach_pilot_cards(*, viewer: User, messages: list[Message]) -> list[Message
 
     for msg in messages:
         msg.payment_card = None
+        msg.proof_card = None
         msg.proof_result_card = None
         payload = msg.payload if isinstance(msg.payload, dict) else {}
         sid = payload.get("share_id")
