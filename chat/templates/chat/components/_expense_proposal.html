@@ -1,0 +1,121 @@
+{% load money %}
+{% with pcard=message.proposal_card %}
+<div class="chat-bubble w-full max-w-lg sp-card border-l-[3px] border-l-pilot p-4 text-ink shadow-2xs"
+     data-proposal-card="{{ pcard.proposal.pk }}">
+  <div class="flex flex-wrap items-start justify-between gap-2">
+    <div class="min-w-0">
+      <p class="text-[11px] font-semibold uppercase tracking-wide text-pilot">
+        Split proposal · {{ pcard.proposal.group.name }}
+      </p>
+      <h3 class="mt-0.5 truncate text-[15px] font-semibold text-ink">{{ pcard.proposal.title }}</h3>
+    </div>
+    <span class="badge badge-sm border-pilot/30 bg-pilot-tint text-pilot">
+      {{ pcard.proposal.get_status_display }}
+    </span>
+  </div>
+
+  <div class="mt-2.5 flex flex-wrap items-baseline justify-between gap-2">
+    <p class="text-2xl font-bold tracking-tight text-money tabular-nums">{{ pcard.proposal.total_paise|rupees }}</p>
+    <p class="text-xs text-ink-muted tabular-nums">
+      Est. ~<strong class="font-semibold text-ink">{{ pcard.estimated_share_paise|rupees }}</strong> each
+    </p>
+  </div>
+
+  <p class="mt-1.5 text-xs text-ink-muted tabular-nums">
+    Due <strong class="font-medium text-ink">{{ pcard.proposal.due_at|date:"j M Y, H:i" }} IST</strong>
+    · Reminder {{ pcard.proposal.heads_up_minutes }} min before
+  </p>
+
+  {% if pcard.proposal.assumption_note %}
+    <p class="mt-1.5 rounded-lg bg-surface-2 px-2.5 py-1.5 text-xs text-ink-muted">
+      {{ pcard.proposal.assumption_note }}
+    </p>
+  {% endif %}
+
+  <ul class="mt-2.5 flex flex-wrap gap-1.5" aria-label="Splitters">
+    {% for pm in pcard.participants %}
+      <li class="inline-flex items-center gap-1 rounded-full border border-line bg-surface-2 px-2.5 py-0.5 text-xs text-ink">
+        <span class="font-medium">{{ pm.member.display_name }}</span>
+        <span class="text-[10px] font-semibold {% if pm.decision == 'yes' %}text-money{% elif pm.decision == 'no' %}text-danger{% else %}text-ink-muted{% endif %}">
+          {% if pm.decision == "yes" %}✓{% elif pm.decision == "no" %}✕{% else %}·{% endif %}
+        </span>
+      </li>
+    {% endfor %}
+  </ul>
+
+  {% if pcard.can_confirm %}
+    <form method="post" action="{{ pcard.ask_url }}" enctype="multipart/form-data" class="mt-3 space-y-2.5">
+      {% csrf_token %}
+      <input type="hidden" name="next" value="{{ request.get_full_path }}">
+      <div class="flex flex-wrap items-center gap-2 text-xs text-ink-muted">
+        <label for="resp-win-{{ pcard.proposal.pk }}" class="font-medium text-ink">Reply window:</label>
+        <select id="resp-win-{{ pcard.proposal.pk }}"
+                name="response_minutes"
+                class="select select-xs border-line bg-surface-2 text-ink">
+          <option value="5">5 min</option>
+          <option value="15" selected>15 min</option>
+          <option value="30">30 min</option>
+        </select>
+        <span>
+          {% if pcard.has_qr %}· Reusing your last QR{% endif %}
+        </span>
+      </div>
+      <label class="block text-xs text-ink-muted">
+        <span>Optional UPI QR override:</span>
+        <input type="file"
+               name="qr_image"
+               accept="image/png,image/jpeg,image/webp"
+               class="file-input file-input-xs mt-1 w-full border-line bg-surface text-ink">
+      </label>
+      <div class="flex flex-wrap items-center gap-2">
+        <button type="submit"
+                class="btn btn-sm sp-btn-primary hover:brightness-110 active:scale-[0.98]">
+          Ask splitters (Yes / No)
+        </button>
+        <button type="submit"
+                formaction="{{ pcard.confirm_url }}"
+                class="btn btn-sm border-line bg-surface-2 text-ink hover:brightness-95 active:scale-[0.98]">
+          Create &amp; request now
+        </button>
+        <button type="submit"
+                formaction="{{ pcard.cancel_url }}"
+                class="btn btn-sm border-transparent bg-transparent text-ink-muted hover:text-danger">
+          Cancel
+        </button>
+      </div>
+    </form>
+  {% elif pcard.can_finalize %}
+    <div class="mt-3 space-y-2 border-t border-line pt-2.5">
+      <p class="text-xs text-ink-muted tabular-nums">
+        {{ pcard.yes_count }} agreed · {{ pcard.pending_count }} pending · {{ pcard.no_count }} opted out
+        {% if pcard.proposal.response_deadline_at %}
+          · Auto-finalizes {{ pcard.proposal.response_deadline_at|date:"H:i" }} IST (pending included)
+        {% endif %}
+      </p>
+      <div class="flex flex-wrap items-center gap-2">
+        <form method="post" action="{{ pcard.finalize_url }}">
+          {% csrf_token %}
+          <input type="hidden" name="next" value="{{ request.get_full_path }}">
+          <button type="submit"
+                  class="btn btn-sm sp-btn-primary hover:brightness-110 active:scale-[0.98]">
+            Finalize split now
+          </button>
+        </form>
+        <form method="post" action="{{ pcard.cancel_url }}">
+          {% csrf_token %}
+          <input type="hidden" name="next" value="{{ request.get_full_path }}">
+          <button type="submit"
+                  class="btn btn-sm border-line bg-surface-2 text-ink-muted hover:text-danger">
+            Cancel
+          </button>
+        </form>
+      </div>
+    </div>
+  {% elif pcard.proposal.status == "confirmed" %}
+    <div class="mt-3 flex items-center justify-between gap-2 text-xs text-money">
+      <span class="font-semibold">Expense created ✓</span>
+      <a href="{{ pcard.expenses_url }}" class="font-semibold text-brand hover:underline">Open Expenses</a>
+    </div>
+  {% endif %}
+</div>
+{% endwith %}

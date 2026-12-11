@@ -15,7 +15,15 @@ from chat.services import get_or_create_direct_conversation
 from chat.uploads import serve_private_image
 from .clock import is_simulated, ist_timezone, now as group_now, today as group_today
 from .forms import ExpenseRequestForm, format_paise_input
-from .models import ExpenseDraft, ExpenseShare, PaymentProof
+from .models import ExpenseDraft, ExpenseProposal, ExpenseShare, PaymentProof
+from .proposals import (
+    NotProposalParticipant,
+    cancel_proposal,
+    finalize_proposal,
+    respond_to_proposal,
+    set_preferred_payment_method,
+    start_proposal_consent,
+)
 from .reminders import (
     DemoClockError,
     NotDemoOrganiser,
@@ -450,3 +458,130 @@ def share_remind(request, group_id: int, share_id: int):
     ):
         return redirect(next_url)
     return redirect("expenses:dashboard", group_id=member.group_id)
+
+
+def _safe_redirect_back(request, fallback_url: str):
+    next_url = (request.POST.get("next") or request.GET.get("next") or "").strip()
+    if next_url and url_has_allowed_host_and_scheme(
+        next_url,
+        allowed_hosts={request.get_host()},
+        require_https=request.is_secure(),
+    ):
+        return redirect(next_url)
+    return redirect(fallback_url)
+
+
+@login_required
+@require_POST
+def proposal_ask_consent(request, group_id: int, proposal_id: int):
+    member = get_membership_or_404(request.user, group_id)
+    proposal = get_object_or_404(ExpenseProposal, pk=proposal_id, group=member.group)
+    if proposal.payer_id != member.pk:
+        return HttpResponseForbidden("Only the proposal creator can ask splitters.", content_type="text/plain")
+    raw_mins = (request.POST.get("response_minutes") or "15").strip()
+    try:
+        response_minutes = int(raw_mins)
+    except ValueError:
+        response_minutes = 15
+    qr_file = request.FILES.get("qr_image")
+    try:
+        start_proposal_consent(
+            proposal=proposal,
+            actor=member,
+            response_minutes=response_minutes,
+            qr_file=qr_file,
+        )
+    except (InvalidExpense, InvalidExpenseState, InvalidUpload) as exc:
+        django_messages.error(request, str(exc))
+    else:
+        django_messages.success(
+            request,
+            f"Sent Yes/No confirmation checks to splitters for {proposal.title}.",
+        )
+    return _safe_redirect_back(request, reverse("chat:pilot_thread"))
+
+
+@login_required
+@require_POST
+def proposal_confirm_direct(request, group_id: int, proposal_id: int):
+    member = get_membership_or_404(request.user, group_id)
+    proposal = get_object_or_404(ExpenseProposal, pk=proposal_id, group=member.group)
+    if proposal.payer_id != member.pk:
+        return HttpResponseForbidden("Only the proposal creator can confirm this expense.", content_type="text/plain")
+    qr_file = request.FILES.get("qr_image")
+    try:
+        finalize_proposal(proposal=proposal, actor=member, direct_confirm=True, qr_file=qr_file)
+    except (InvalidExpense, InvalidExpenseState, InvalidSplit, InvalidUpload) as exc:
+        django_messages.error(request, str(exc))
+    else:
+        django_messages.success(request, f"Created expense and sent payment requests for {proposal.title}.")
+    return _safe_redirect_back(request, reverse("chat:pilot_thread"))
+
+
+@login_required
+@require_POST
+def proposal_finalize(request, group_id: int, proposal_id: int):
+    member = get_membership_or_404(request.user, group_id)
+    proposal = get_object_or_404(ExpenseProposal, pk=proposal_id, group=member.group)
+    if proposal.payer_id != member.pk:
+        return HttpResponseForbidden("Only the proposal creator can finalize this split.", content_type="text/plain")
+    try:
+        expense = finalize_proposal(proposal=proposal, actor=member, direct_confirm=False)
+    except (InvalidExpense, InvalidExpenseState, InvalidSplit) as exc:
+        django_messages.error(request, str(exc))
+    else:
+        if expense is not None:
+            django_messages.success(request, f"Finalized {expense.title} and sent payment requests.")
+        else:
+            django_messages.info(request, f"Everyone opted out of {proposal.title}; no payment requests sent.")
+    return _safe_redirect_back(request, reverse("chat:pilot_thread"))
+
+
+@login_required
+@require_POST
+def proposal_cancel(request, group_id: int, proposal_id: int):
+    member = get_membership_or_404(request.user, group_id)
+    proposal = get_object_or_404(ExpenseProposal, pk=proposal_id, group=member.group)
+    if proposal.payer_id != member.pk:
+        return HttpResponseForbidden("Only the proposal creator can cancel this proposal.", content_type="text/plain")
+    try:
+        cancel_proposal(proposal=proposal, actor=member)
+    except (InvalidExpenseState, NotExpensePayer) as exc:
+        django_messages.error(request, str(exc))
+    else:
+        django_messages.info(request, f"Cancelled proposal for {proposal.title}.")
+    return _safe_redirect_back(request, reverse("chat:pilot_thread"))
+
+
+@login_required
+@require_POST
+def proposal_respond(request, group_id: int, proposal_id: int):
+    member = get_membership_or_404(request.user, group_id)
+    proposal = get_object_or_404(ExpenseProposal, pk=proposal_id, group=member.group)
+    decision = (request.POST.get("decision") or "").strip().lower()
+    try:
+        respond_to_proposal(proposal_id=proposal.pk, actor=member, decision=decision)
+    except NotProposalParticipant as exc:
+        return HttpResponseForbidden(str(exc), content_type="text/plain")
+    except (InvalidExpense, InvalidExpenseState) as exc:
+        django_messages.error(request, str(exc))
+    else:
+        if decision == "yes":
+            django_messages.success(request, f"Confirmed participation in {proposal.title}.")
+        else:
+            django_messages.info(request, f"Opted out of {proposal.title}.")
+    return _safe_redirect_back(request, reverse("chat:chat_list"))
+
+
+@login_required
+@require_POST
+def payment_preference_update(request, group_id: int):
+    member = get_membership_or_404(request.user, group_id)
+    method = (request.POST.get("preferred_payment_method") or "").strip()
+    try:
+        set_preferred_payment_method(member=member, method=method)
+    except Exception as exc:
+        django_messages.error(request, str(exc))
+    else:
+        django_messages.success(request, "Saved your preferred payment method for this group.")
+    return _safe_redirect_back(request, reverse("expenses:dashboard", args=[member.group_id]))

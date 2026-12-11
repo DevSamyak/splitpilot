@@ -9,7 +9,7 @@
       </span>
       <span class="badge badge-sm border-money/30 bg-money/15 text-money">Everyone paid</span>
     </div>
-    <p class="mt-2 text-sm font-semibold text-ink">{{ message.text }}</p>
+    <p class="mt-2 text-[15px] font-semibold leading-relaxed text-ink">{{ message.text }}</p>
     <div class="mt-3 flex flex-wrap gap-2">
       {% if pcard.expenses_url %}
         <a href="{{ pcard.expenses_url }}" class="btn btn-xs border-money/30 bg-surface text-money hover:bg-surface-2">
@@ -25,7 +25,7 @@
         {% if pcard and pcard.category == "paid" %}✓{% elif pcard and pcard.category == "request" %}🧾{% else %}✦{% endif %}
       </span>
       <div class="min-w-0 flex-1">
-        <p class="text-sm leading-relaxed text-ink">{{ message.text }}</p>
+        <p class="text-[15px] leading-relaxed text-ink">{{ message.text }}</p>
         {% if pcard and pcard.expenses_url or pcard and pcard.direct_chat_url %}
           <div class="mt-2.5 flex flex-wrap gap-2">
             {% if pcard.direct_chat_url %}

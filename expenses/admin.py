@@ -1,7 +1,7 @@
 from django.contrib import admin
 from django.http import HttpRequest
 
-from .models import Expense, ExpenseShare, PaymentProof, ReminderLog
+from .models import Expense, ExpenseProposal, ExpenseProposalMember, ExpenseShare, PaymentProof, ReminderLog
 
 
 class ExpenseShareInline(admin.TabularInline):
@@ -49,4 +49,25 @@ class ReminderLogAdmin(admin.ModelAdmin):
         return False
 
     def has_delete_permission(self, request: HttpRequest, obj: ReminderLog | None = None) -> bool:
+        return False
+
+
+class ExpenseProposalMemberInline(admin.TabularInline):
+    model = ExpenseProposalMember
+    extra = 0
+    readonly_fields = ("member", "decision", "custom_amount_paise", "responded_at")
+    can_delete = False
+
+
+@admin.register(ExpenseProposal)
+class ExpenseProposalAdmin(admin.ModelAdmin):
+    list_display = ("title", "group", "payer", "total_paise", "status", "response_deadline_at", "created_at")
+    list_filter = ("status",)
+    readonly_fields = ("request_id", "qr_sha256", "created_expense", "created_at", "confirmed_at")
+    inlines = (ExpenseProposalMemberInline,)
+
+    def has_add_permission(self, request: HttpRequest) -> bool:
+        return False
+
+    def has_delete_permission(self, request: HttpRequest, obj: ExpenseProposal | None = None) -> bool:
         return False

@@ -49,15 +49,31 @@ class Group(models.Model):
 
 
 class Membership(models.Model):
+    class PreferredPaymentMethod(models.TextChoices):
+        NONE = "", "Ask me each time"
+        RAZORPAY_DEMO = "razorpay_demo", "Razorpay (demo)"
+        UPI_APP = "upi_app", "UPI app link"
+        SCREENSHOT = "screenshot", "Screenshot proof"
+
     group = models.ForeignKey(Group, related_name="memberships", on_delete=models.CASCADE)
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
     display_name = models.CharField(max_length=30)
     upi_id = models.CharField(max_length=100, blank=True)
+    preferred_payment_method = models.CharField(
+        max_length=20,
+        choices=PreferredPaymentMethod,
+        blank=True,
+        default="",
+    )
 
     class Meta:
         constraints = [
             models.UniqueConstraint(fields=["group", "user"], name="one_membership_per_group_user"),
             models.UniqueConstraint("group", Lower("display_name"), name="unique_group_chat_name"),
+            models.CheckConstraint(
+                condition=models.Q(preferred_payment_method__in=["", "razorpay_demo", "upi_app", "screenshot"]),
+                name="member_valid_preferred_payment_method",
+            ),
         ]
 
 
@@ -155,13 +171,21 @@ class Message(models.Model):
         TEXT = "text", "Text"
         PILOT = "pilot", "Pilot"
         EXPENSE_CARD = "expense_card", "Expense card"
+        CONSENT_REQUEST = "consent_request", "Consent request"
         PAYMENT_REQUEST = "payment_request", "Payment request"
         REMINDER = "reminder", "Reminder"
         PROOF = "proof", "Proof"
         PROOF_RESULT = "proof_result", "Proof result"
 
     PILOT_KINDS = frozenset(
-        {Kind.PILOT, Kind.EXPENSE_CARD, Kind.PAYMENT_REQUEST, Kind.REMINDER, Kind.PROOF_RESULT}
+        {
+            Kind.PILOT,
+            Kind.EXPENSE_CARD,
+            Kind.CONSENT_REQUEST,
+            Kind.PAYMENT_REQUEST,
+            Kind.REMINDER,
+            Kind.PROOF_RESULT,
+        }
     )
 
     conversation = models.ForeignKey(
@@ -194,7 +218,16 @@ class Message(models.Model):
             models.CheckConstraint(
                 condition=(
                     models.Q(sender__isnull=False)
-                    | models.Q(kind__in=["pilot", "expense_card", "payment_request", "reminder", "proof_result"])
+                    | models.Q(
+                        kind__in=[
+                            "pilot",
+                            "expense_card",
+                            "consent_request",
+                            "payment_request",
+                            "reminder",
+                            "proof_result",
+                        ]
+                    )
                 ),
                 name="chat_msg_sender_or_pilot_kind",
             ),
@@ -204,6 +237,7 @@ class Message(models.Model):
                         "text",
                         "pilot",
                         "expense_card",
+                        "consent_request",
                         "payment_request",
                         "reminder",
                         "proof",

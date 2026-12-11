@@ -15,6 +15,7 @@ from chat.services import (
 from . import clock
 from .models import Expense, ExpenseShare, ReminderLog
 from .notify import _read_qr_bytes, format_ist_deadline
+from .proposals import finalize_due_proposals
 from .services import InvalidExpenseState, NotExpensePayer
 from .splits import format_rupees
 
@@ -100,9 +101,16 @@ def _process_share_reminder(*, group_id: int, expense_id: int, share_id: int) ->
     current_date = clock.local_date(current_now)
     is_sim = clock.is_simulated(locked_group)
     due_ist = timezone.localtime(locked_expense.due_at, tz)
-    heads_up_start = due_ist - timedelta(minutes=10)
-
-    if current_now < heads_up_start:
+    lead_minutes = (
+        locked_share.heads_up_minutes
+        if locked_share.heads_up_minutes is not None
+        else locked_expense.heads_up_minutes
+    )
+    if lead_minutes > 0:
+        heads_up_start = due_ist - timedelta(minutes=lead_minutes)
+        if current_now < heads_up_start:
+            return None
+    elif current_now < due_ist:
         return None
 
     logs = list(
@@ -233,7 +241,8 @@ def _process_share_reminder(*, group_id: int, expense_id: int, share_id: int) ->
 
 
 def send_reminders(*, group: Group | None = None) -> ReminderSummary:
-    """Inspect all open pending shares (optionally for one group) and dispatch eligible reminders."""
+    """Finalize due consent proposals, then inspect open pending shares and dispatch eligible reminders."""
+    finalize_due_proposals(group=group)
     candidates = ExpenseShare.objects.filter(
         expense__status=Expense.Status.OPEN,
         status=ExpenseShare.Status.PENDING,

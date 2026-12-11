@@ -9,8 +9,15 @@ from django.urls import reverse
 from accounts.models import User
 from chat.models import Conversation, Group, Membership, Message
 from .clock import now as group_now
-from .models import Expense, ExpenseDraft, ExpenseShare, PaymentProof
-from .splits import extract_payer_upi_id, upi_link
+from .models import (
+    Expense,
+    ExpenseDraft,
+    ExpenseProposal,
+    ExpenseProposalMember,
+    ExpenseShare,
+    PaymentProof,
+)
+from .splits import equal_split, extract_payer_upi_id, upi_link
 
 
 @dataclass(frozen=True)
@@ -124,6 +131,42 @@ class PilotNoteCard:
     is_all_settled: bool
     expenses_url: str
     direct_chat_url: str
+
+
+@dataclass(frozen=True)
+class DirectConsentCard:
+    proposal: ExpenseProposal
+    participant: ExpenseProposalMember
+    is_payer: bool
+    is_debtor: bool
+    can_respond: bool
+    decision: str
+    decision_label: str
+    proposal_status: str
+    estimated_share_paise: int
+    current_now: object
+    respond_url: str
+    expenses_url: str
+
+
+@dataclass(frozen=True)
+class PilotProposalCard:
+    proposal: ExpenseProposal
+    participants: list[ExpenseProposalMember]
+    estimated_share_paise: int
+    yes_count: int
+    no_count: int
+    pending_count: int
+    can_confirm: bool
+    can_finalize: bool
+    can_cancel: bool
+    has_qr: bool
+    current_now: object
+    ask_url: str
+    confirm_url: str
+    finalize_url: str
+    cancel_url: str
+    expenses_url: str
 
 
 @dataclass(frozen=True)
@@ -319,6 +362,7 @@ def attach_conversation_cards(
     """Resolve viewer-relative cards from live persisted ExpenseShare rows without trusting payload state."""
     share_ids: list[int] = []
     proof_ids: list[int] = []
+    proposal_ids: list[int] = []
     card_kinds = {
         Message.Kind.PAYMENT_REQUEST,
         Message.Kind.REMINDER,
@@ -327,13 +371,35 @@ def attach_conversation_cards(
     }
     for msg in messages:
         payload = msg.payload if isinstance(msg.payload, dict) else {}
-        if msg.kind in card_kinds:
+        if msg.kind == Message.Kind.CONSENT_REQUEST:
+            pid = payload.get("proposal_id")
+            if isinstance(pid, int) and not isinstance(pid, bool):
+                proposal_ids.append(pid)
+        elif msg.kind in card_kinds:
             share_id = payload.get("share_id")
             if isinstance(share_id, int) and not isinstance(share_id, bool):
                 share_ids.append(share_id)
             proof_id = payload.get("proof_id")
             if isinstance(proof_id, int) and not isinstance(proof_id, bool):
                 proof_ids.append(proof_id)
+
+    proposals_by_id = (
+        {
+            p.pk: p
+            for p in ExpenseProposal.objects.filter(pk__in=proposal_ids)
+            .filter(Q(payer__user=viewer) | Q(participants__member__user=viewer))
+            .select_related("group", "payer", "payer__user")
+            .prefetch_related(
+                Prefetch(
+                    "participants",
+                    queryset=ExpenseProposalMember.objects.select_related("member", "member__user").order_by("pk"),
+                )
+            )
+            .distinct()
+        }
+        if proposal_ids
+        else {}
+    )
 
     shares_by_id = (
         {
@@ -385,7 +451,47 @@ def attach_conversation_cards(
         msg.proof_card = None
         msg.proof_result_card = None
         msg.pilot_note_card = None
+        msg.consent_card = None
+        msg.proposal_card = None
         payload = msg.payload if isinstance(msg.payload, dict) else {}
+        if msg.kind == Message.Kind.CONSENT_REQUEST:
+            pid = payload.get("proposal_id")
+            pm_id = payload.get("proposal_member_id")
+            proposal = proposals_by_id.get(pid) if isinstance(pid, int) and not isinstance(pid, bool) else None
+            if proposal is not None:
+                participants = list(proposal.participants.all())
+                target_pm = next(
+                    (pm for pm in participants if pm.pk == pm_id),
+                    next((pm for pm in participants if pm.member.user_id == viewer.pk), None),
+                )
+                if target_pm is not None:
+                    active_count = len([pm for pm in participants if pm.decision != ExpenseProposalMember.Decision.NO])
+                    total_count = max(active_count + (1 if proposal.include_payer else 0), 1)
+                    est_paise = equal_split(proposal.total_paise, total_count)[0]
+                    is_payer_view = proposal.payer.user_id == viewer.pk
+                    is_debtor_view = target_pm.member.user_id == viewer.pk
+                    can_resp = (
+                        is_debtor_view
+                        and proposal.status == ExpenseProposal.Status.COLLECTING_CONSENT
+                    )
+                    msg.consent_card = DirectConsentCard(
+                        proposal=proposal,
+                        participant=target_pm,
+                        is_payer=is_payer_view,
+                        is_debtor=is_debtor_view,
+                        can_respond=can_resp,
+                        decision=target_pm.decision,
+                        decision_label=target_pm.get_decision_display(),
+                        proposal_status=proposal.status,
+                        estimated_share_paise=est_paise,
+                        current_now=_now_for_group(proposal.group),
+                        respond_url=reverse(
+                            "expenses:proposal_respond",
+                            args=[proposal.group_id, proposal.pk],
+                        ),
+                        expenses_url=reverse("expenses:dashboard", args=[proposal.group_id]),
+                    )
+            continue
         share_id = payload.get("share_id")
         if not isinstance(share_id, int) or isinstance(share_id, bool):
             continue
@@ -534,14 +640,34 @@ def attach_pilot_cards(*, viewer: User, messages: list[Message]) -> list[Message
     """Enrich Pilot thread messages from live DB Expense/ExpenseShare records."""
     expense_ids: set[int] = set()
     share_ids: set[int] = set()
+    proposal_ids: set[int] = set()
     for msg in messages:
         payload = msg.payload if isinstance(msg.payload, dict) else {}
         eid = payload.get("expense_id")
         sid = payload.get("share_id")
+        pid = payload.get("proposal_id")
         if isinstance(eid, int) and not isinstance(eid, bool):
             expense_ids.add(eid)
         if isinstance(sid, int) and not isinstance(sid, bool):
             share_ids.add(sid)
+        if isinstance(pid, int) and not isinstance(pid, bool):
+            proposal_ids.add(pid)
+
+    proposals_by_id = (
+        {
+            p.pk: p
+            for p in ExpenseProposal.objects.filter(pk__in=proposal_ids, payer__user=viewer)
+            .select_related("group", "payer", "created_expense")
+            .prefetch_related(
+                Prefetch(
+                    "participants",
+                    queryset=ExpenseProposalMember.objects.select_related("member").order_by("pk"),
+                )
+            )
+        }
+        if proposal_ids
+        else {}
+    )
 
     shares_by_id = (
         {
@@ -591,7 +717,42 @@ def attach_pilot_cards(*, viewer: User, messages: list[Message]) -> list[Message
         msg.payment_card = None
         msg.proof_card = None
         msg.proof_result_card = None
+        msg.consent_card = None
+        msg.proposal_card = None
         payload = msg.payload if isinstance(msg.payload, dict) else {}
+        pid = payload.get("proposal_id")
+        if msg.kind == Message.Kind.EXPENSE_CARD and isinstance(pid, int) and not isinstance(pid, bool):
+            proposal = proposals_by_id.get(pid)
+            if proposal is not None:
+                participants = list(proposal.participants.all())
+                yes_count = sum(1 for pm in participants if pm.decision == ExpenseProposalMember.Decision.YES)
+                no_count = sum(1 for pm in participants if pm.decision == ExpenseProposalMember.Decision.NO)
+                pending_count = sum(1 for pm in participants if pm.decision == ExpenseProposalMember.Decision.PENDING)
+                included_count = yes_count + pending_count + (1 if proposal.include_payer else 0)
+                est_paise = equal_split(proposal.total_paise, max(included_count, 1))[0]
+                msg.proposal_card = PilotProposalCard(
+                    proposal=proposal,
+                    participants=participants,
+                    estimated_share_paise=est_paise,
+                    yes_count=yes_count,
+                    no_count=no_count,
+                    pending_count=pending_count,
+                    can_confirm=(proposal.status == ExpenseProposal.Status.AWAITING_PAYER),
+                    can_finalize=(proposal.status == ExpenseProposal.Status.COLLECTING_CONSENT),
+                    can_cancel=(
+                        proposal.status in {
+                            ExpenseProposal.Status.AWAITING_PAYER,
+                            ExpenseProposal.Status.COLLECTING_CONSENT,
+                        }
+                    ),
+                    has_qr=image_field_exists(proposal.qr_image),
+                    current_now=group_now(proposal.group),
+                    ask_url=reverse("expenses:proposal_ask_consent", args=[proposal.group_id, proposal.pk]),
+                    confirm_url=reverse("expenses:proposal_confirm_direct", args=[proposal.group_id, proposal.pk]),
+                    finalize_url=reverse("expenses:proposal_finalize", args=[proposal.group_id, proposal.pk]),
+                    cancel_url=reverse("expenses:proposal_cancel", args=[proposal.group_id, proposal.pk]),
+                    expenses_url=reverse("expenses:dashboard", args=[proposal.group_id]),
+                )
         sid = payload.get("share_id")
         eid = payload.get("expense_id")
         share = shares_by_id.get(sid) if isinstance(sid, int) and not isinstance(sid, bool) else None

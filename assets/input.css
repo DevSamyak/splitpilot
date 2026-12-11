@@ -209,6 +209,18 @@
   border-radius: 1.125rem;
 }
 
+.chat-bubble {
+  font-size: 0.9375rem;
+  line-height: 1.5;
+}
+
+.sp-voice-recording {
+  border-color: var(--pilot) !important;
+  background-color: var(--pilot-tint) !important;
+  color: var(--pilot) !important;
+  box-shadow: 0 0 0 3px var(--pilot-tint);
+}
+
 .sp-pilot-row {
   background-color: var(--pilot-tint);
 }

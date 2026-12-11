@@ -18,4 +18,10 @@ urlpatterns = [
     path("groups/<int:group_id>/proofs/<int:proof_id>/reject/", views.proof_reject, name="proof_reject"),
     path("groups/<int:group_id>/demo-clock/", views.demo_clock, name="demo_clock"),
     path("groups/<int:group_id>/shares/<int:share_id>/remind/", views.share_remind, name="share_remind"),
+    path("groups/<int:group_id>/proposals/<int:proposal_id>/ask/", views.proposal_ask_consent, name="proposal_ask_consent"),
+    path("groups/<int:group_id>/proposals/<int:proposal_id>/confirm/", views.proposal_confirm_direct, name="proposal_confirm_direct"),
+    path("groups/<int:group_id>/proposals/<int:proposal_id>/finalize/", views.proposal_finalize, name="proposal_finalize"),
+    path("groups/<int:group_id>/proposals/<int:proposal_id>/cancel/", views.proposal_cancel, name="proposal_cancel"),
+    path("groups/<int:group_id>/proposals/<int:proposal_id>/respond/", views.proposal_respond, name="proposal_respond"),
+    path("groups/<int:group_id>/preferences/payment/", views.payment_preference_update, name="payment_preference_update"),
 ]

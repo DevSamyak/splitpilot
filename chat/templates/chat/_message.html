@@ -31,6 +31,10 @@
     {% elif message.kind == "payment_request" %}
       {% include "chat/components/_payment_request.html" with card=message.payment_card %}
     {% endif %}
+  {% elif message.kind == "consent_request" and message.consent_card %}
+    {% include "chat/components/_consent_card.html" %}
+  {% elif message.kind == "expense_card" and message.proposal_card %}
+    {% include "chat/components/_expense_proposal.html" %}
   {% elif message.kind == "proof_result" and message.proof_result_card %}
     {% include "chat/components/_proof_result.html" with card=message.proof_result_card %}
   {% elif message.kind == "proof" %}
@@ -38,8 +42,8 @@
   {% elif message.sender_id is None and conversation and conversation.kind == "pilot" %}
     {% include "chat/components/_pilot_note.html" %}
   {% else %}
-    <div class="chat-bubble min-w-0 max-w-[82%] sm:max-w-[68%] whitespace-pre-wrap wrap-anywhere leading-relaxed shadow-2xs {% if message.sender_id == request.user.pk %}sp-bubble-mine{% elif message.sender_id %}sp-bubble-theirs border border-line{% else %}sp-bubble-pilot{% endif %}">
-      <p>{{ message.text }}</p>
+    <div class="chat-bubble min-w-0 max-w-[82%] sm:max-w-[68%] px-3.5 py-2 text-[15px] leading-relaxed whitespace-pre-wrap wrap-anywhere shadow-2xs {% if message.sender_id == request.user.pk %}sp-bubble-mine{% elif message.sender_id %}sp-bubble-theirs border border-line{% else %}sp-bubble-pilot{% endif %}">
+      <p class="text-[15px] leading-relaxed">{{ message.text }}</p>
       {% if message.attachment and conversation %}
         <button type="button"
                 data-lightbox-src="{% url 'chat:chat_attachment' conversation.pk message.pk %}"

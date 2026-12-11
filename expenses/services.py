@@ -316,8 +316,12 @@ def create_expense(
     qr_file=None,
     request_id: uuid.UUID | None = None,
     require_qr: bool = False,
+    heads_up_minutes: int = 10,
 ) -> Expense:
     """Create an expense, shares, and initial Pilot requests atomically and idempotently."""
+    if isinstance(heads_up_minutes, bool) or not isinstance(heads_up_minutes, int) or not (0 <= heads_up_minutes <= 1440):
+        raise InvalidExpense("Reminder lead time must be between 0 and 1440 minutes.")
+
     locked_group = Group.objects.select_for_update().get(pk=group.pk)
 
     try:
@@ -355,6 +359,7 @@ def create_expense(
         title=prepared.title,
         total_paise=prepared.total_paise,
         due_at=prepared.due_at_ist,
+        heads_up_minutes=heads_up_minutes,
         qr_image=prepared.validated_qr.content_file if prepared.validated_qr else None,
         qr_sha256=prepared.validated_qr.sha256 if prepared.validated_qr else "",
         upi_uri=prepared.upi_uri,

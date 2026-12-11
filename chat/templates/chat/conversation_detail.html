@@ -1,7 +1,10 @@
 {% extends "chat/shell.html" %}
 {% load static chat_extras %}
 {% block title %}{{ chat_title }} · SplitPilot{% endblock %}
-{% block extra_scripts %}<script defer src="{% static 'js/chat.js' %}"></script>{% endblock %}
+{% block extra_scripts %}
+<script defer src="{% static 'js/chat.js' %}"></script>
+<script defer src="{% static 'js/voice.js' %}"></script>
+{% endblock %}
 
 {% block shell_main %}
 <header class="flex shrink-0 flex-wrap items-center justify-between gap-2.5 border-b border-line bg-surface px-3 py-2.5 sm:px-4 sm:py-3">
@@ -123,5 +126,6 @@
 </dialog>
 
 {% url 'chat:chat_send' conversation.pk as conv_send_url %}
-{% include "chat/_composer.html" with post_url=conv_send_url placeholder_name=chat_title %}
+{% url 'agent:chat_voice_command' conversation.pk as conv_voice_url %}
+{% include "chat/_composer.html" with post_url=conv_send_url voice_url=conv_voice_url placeholder_name=chat_title %}
 {% endblock %}

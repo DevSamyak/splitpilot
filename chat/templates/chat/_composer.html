@@ -1,5 +1,5 @@
 <form id="composer"
-      class="flex shrink-0 items-end gap-2 border-t border-line bg-surface px-3 pt-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))] sm:px-4"
+      class="flex shrink-0 flex-col gap-1 border-t border-line bg-surface px-3 pt-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))] sm:px-4"
       method="post"
       action="{{ post_url }}"
       hx-post="{{ post_url }}"
@@ -7,24 +7,43 @@
       hx-disabled-elt="#send-btn"
       hx-indicator="#send-spinner">
   {% csrf_token %}
-  <div class="min-w-0 flex-1">
-    <label for="chat-text" class="sr-only">Message</label>
-    <textarea id="chat-text"
-              name="text"
-              rows="1"
-              required
-              maxlength="500"
-              placeholder="Message {{ placeholder_name }}"
-              class="textarea min-h-[2.75rem] max-h-32 w-full resize-none overflow-y-auto rounded-2xl border-line bg-surface-2 leading-snug text-ink placeholder:text-ink-muted transition focus:border-brand focus:bg-surface focus:outline-none"></textarea>
-    <span id="char-count"
-          hidden
-          aria-live="polite"
-          class="mt-1 block text-right text-[11px] font-medium tabular-nums text-ink-muted"></span>
+  <p data-voice-status hidden aria-live="polite" class="px-1 text-xs font-medium text-pilot"></p>
+  <div class="flex items-end gap-2">
+    {% if voice_url %}
+      <button type="button"
+              data-voice-trigger
+              data-voice-url="{{ voice_url }}"
+              data-voice-mode="{{ voice_mode|default:'command' }}"
+              aria-pressed="false"
+              aria-label="Voice command for Pilot"
+              title="Tap to speak to Pilot (English / Hindi)"
+              class="btn btn-square min-h-11 min-w-11 shrink-0 rounded-2xl border border-line bg-surface-2 text-ink-muted transition duration-150 hover:border-pilot/40 hover:text-pilot active:scale-[0.98]">
+        <svg class="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/>
+          <path d="M19 10v2a7 7 0 0 1-14 0v-2"/>
+          <line x1="12" x2="12" y1="19" y2="22"/>
+        </svg>
+      </button>
+    {% endif %}
+    <div class="min-w-0 flex-1">
+      <label for="chat-text" class="sr-only">Message</label>
+      <textarea id="chat-text"
+                name="text"
+                rows="1"
+                required
+                maxlength="500"
+                placeholder="Message {{ placeholder_name }}"
+                class="textarea min-h-[2.75rem] max-h-32 w-full resize-none overflow-y-auto rounded-2xl border-line bg-surface-2 px-3.5 py-2.5 text-[15px] leading-snug text-ink placeholder:text-ink-muted transition focus:border-brand focus:bg-surface focus:outline-none"></textarea>
+      <span id="char-count"
+            hidden
+            aria-live="polite"
+            class="mt-1 block text-right text-[11px] font-medium tabular-nums text-ink-muted"></span>
+    </div>
+    <button id="send-btn"
+            type="submit"
+            class="btn min-h-11 shrink-0 rounded-2xl border-0 bg-surface-2 px-4 text-ink-muted shadow-2xs transition duration-150 hover:brightness-95 active:scale-[0.98] disabled:opacity-65">
+      <span id="send-spinner" aria-hidden="true" class="htmx-indicator loading loading-spinner loading-xs"></span>
+      Send
+    </button>
   </div>
-  <button id="send-btn"
-          type="submit"
-          class="btn min-h-11 shrink-0 rounded-2xl border-0 bg-surface-2 px-4 text-ink-muted shadow-2xs transition duration-150 hover:brightness-95 active:scale-[0.98] disabled:opacity-65">
-    <span id="send-spinner" aria-hidden="true" class="htmx-indicator loading loading-spinner loading-xs"></span>
-    Send
-  </button>
 </form>

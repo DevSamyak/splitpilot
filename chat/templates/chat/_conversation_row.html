@@ -36,6 +36,10 @@
           {% if item.last_message %}
             {% if item.last_message.kind == "payment_request" %}
               💳 Payment request
+            {% elif item.last_message.kind == "consent_request" %}
+              🤝 Split check
+            {% elif item.last_message.kind == "expense_card" %}
+              🧾 Split proposal
             {% elif item.last_message.kind == "reminder" %}
               ⏰ Payment reminder
             {% elif item.last_message.kind == "proof_result" %}
@@ -102,6 +106,10 @@
           {% if item.last_message %}
             {% if item.last_message.kind == "payment_request" %}
               💳 Payment request
+            {% elif item.last_message.kind == "consent_request" %}
+              🤝 Split check
+            {% elif item.last_message.kind == "expense_card" %}
+              🧾 Split proposal
             {% elif item.last_message.kind == "reminder" %}
               ⏰ Payment reminder
             {% elif item.last_message.kind == "proof_result" %}

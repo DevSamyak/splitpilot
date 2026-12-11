@@ -324,6 +324,16 @@ def post_conversation_message(
     )
     message.full_clean()
     message.save()
+    if kind == Message.Kind.TEXT:
+        from agent.graph import is_pilot_invocation, trigger_pilot_command_async
+
+        if is_pilot_invocation(cleaned_text):
+            trigger_pilot_command_async(
+                user_id=sender.pk,
+                conversation_id=locked_conv.pk,
+                message_id=message.pk,
+                text=cleaned_text,
+            )
     return message
 
 
@@ -370,6 +380,16 @@ def post_pilot_card(
     )
     message.full_clean()
     message.save()
+    if kind == Message.Kind.TEXT:
+        from agent.graph import is_pilot_invocation, trigger_pilot_command_async
+
+        if is_pilot_invocation(cleaned_text):
+            trigger_pilot_command_async(
+                user_id=sender.pk,
+                conversation_id=locked_conv.pk,
+                message_id=message.pk,
+                text=cleaned_text,
+            )
     return message
 
 

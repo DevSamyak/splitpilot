@@ -69,6 +69,7 @@ INSTALLED_APPS = [
     "chat",
     "payments",
     "expenses",
+    "agent",
 ]
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
@@ -138,6 +139,19 @@ except ValueError:
     raise ImproperlyConfigured("REMINDER_MAX_OVERDUE_DAYS must be a positive integer.") from None
 if REMINDER_MAX_OVERDUE_DAYS < 1:
     raise ImproperlyConfigured("REMINDER_MAX_OVERDUE_DAYS must be at least 1.")
+
+GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "").strip()
+GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-2.5-flash").strip() or "gemini-2.5-flash"
+SARVAM_API_KEY = os.environ.get("SARVAM_API_KEY", "").strip()
+SARVAM_STT_MODEL = os.environ.get("SARVAM_STT_MODEL", "saaras:v3").strip() or "saaras:v3"
+
+raw_agent_hourly_limit = os.environ.get("AGENT_HOURLY_LIMIT", "30").strip()
+try:
+    AGENT_HOURLY_LIMIT = int(raw_agent_hourly_limit or "30")
+except ValueError:
+    raise ImproperlyConfigured("AGENT_HOURLY_LIMIT must be a positive integer.") from None
+if AGENT_HOURLY_LIMIT < 1:
+    raise ImproperlyConfigured("AGENT_HOURLY_LIMIT must be at least 1.")
 
 if not DEBUG:
     # Serve collected files after SecurityMiddleware has applied its HTTPS policy.

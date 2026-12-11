@@ -87,6 +87,30 @@
       </section>
     {% endif %}
 
+    <section aria-label="Preferred payment method"
+             class="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-line bg-surface px-4 py-2.5 text-xs">
+      <div class="min-w-0">
+        <span class="font-semibold text-ink">Preferred pay mode</span>
+        <span class="text-ink-muted">· Used by Pilot voice pay commands</span>
+      </div>
+      <form method="post" action="{% url 'expenses:payment_preference_update' group.pk %}" class="flex items-center gap-2">
+        {% csrf_token %}
+        <input type="hidden" name="next" value="{{ request.get_full_path }}">
+        <label for="preferred-pay-method" class="sr-only">Preferred payment method</label>
+        <select id="preferred-pay-method"
+                name="preferred_payment_method"
+                class="select select-xs border-line bg-surface-2 text-ink">
+          <option value="" {% if not member.preferred_payment_method %}selected{% endif %}>Ask me each time</option>
+          {% if group.payment_mode == "demo" %}
+            <option value="razorpay_demo" {% if member.preferred_payment_method == "razorpay_demo" %}selected{% endif %}>Razorpay (demo)</option>
+          {% endif %}
+          <option value="upi_app" {% if member.preferred_payment_method == "upi_app" %}selected{% endif %}>UPI app link</option>
+          <option value="screenshot" {% if member.preferred_payment_method == "screenshot" %}selected{% endif %}>Screenshot proof</option>
+        </select>
+        <button type="submit" class="btn btn-xs border-line bg-surface-2 text-ink hover:brightness-95">Save</button>
+      </form>
+    </section>
+
     <div id="dashboard-messages" class="{% if messages %}mb-4 space-y-2{% endif %}" aria-live="polite">
       {% if messages %}
         {% for message in messages %}

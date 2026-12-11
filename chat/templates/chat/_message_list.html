@@ -11,7 +11,7 @@
 {% with last=chat_messages|last %}
 {% if conversation and conversation.kind == "pilot" %}
   <div id="message-poll" hx-get="{% url 'chat:pilot_messages' %}?after={{ last.pk|default:0 }}"
-       hx-trigger="every 3s" hx-swap="outerHTML"></div>
+       hx-trigger="every 3s, message-sent from:body" hx-swap="outerHTML"></div>
 {% elif conversation %}
   <div id="message-poll" hx-get="{% url 'chat:chat_messages' conversation.pk %}?after={{ last.pk|default:0 }}"
        hx-trigger="every 3s, message-sent from:body" hx-swap="outerHTML"></div>

@@ -1,7 +1,10 @@
 {% extends "chat/shell.html" %}
 {% load static money %}
 {% block title %}Pilot · SplitPilot{% endblock %}
-{% block extra_scripts %}<script defer src="{% static 'js/chat.js' %}"></script>{% endblock %}
+{% block extra_scripts %}
+<script defer src="{% static 'js/chat.js' %}"></script>
+<script defer src="{% static 'js/voice.js' %}"></script>
+{% endblock %}
 
 {% block shell_main %}
 <header class="flex shrink-0 items-center justify-between gap-3 border-b border-line bg-surface px-4 py-3">
@@ -100,4 +103,8 @@
     </div>
   </section>
 </div>
+
+{% url 'agent:pilot_ask' as pilot_ask_url %}
+{% url 'agent:pilot_voice_command' as pilot_voice_url %}
+{% include "chat/_composer.html" with post_url=pilot_ask_url voice_url=pilot_voice_url placeholder_name="Pilot (e.g. paid ₹500 for dinner, remind 20m before)" %}
 {% endblock %}
